@@ -397,6 +397,21 @@ html[data-view='arena'] #home-screen {
   position: absolute;
   overflow: hidden;
 }
+.purple-victim {
+  position: absolute;
+  height: 12.5%;
+  object-fit: contain;
+  opacity: .46;
+  filter: brightness(.7) sepia(.35) hue-rotate(230deg);
+  pointer-events: none;
+}
+.purple-projectile {
+  position: absolute;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff 5%, #e8bbff 18%, #9034f8 44%, transparent 71%);
+}
 .purple-stage > canvas {
   position: absolute;
   inset: 0;

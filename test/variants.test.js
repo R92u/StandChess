@@ -92,8 +92,12 @@ test('Kiss links both directions, expires after two owner turns, and merges out 
   assert.ok(life.chess.get('b4'));
 });
 test('Heaven rewrites either side within three king steps, preserves identity, and changes actual attacks', () => {
-  const g = game('7k/8/8/8/3r4/8/2B5/K7 w - - 0 1', 'heaven');
+  const position = '7k/8/8/8/3r4/8/2B5/K7 w - - 0 1';
+  const low = game(position, 'heaven', 'world', 149);
+  assert.equal(low.activate('w', 'd4', 'n'), false);
+  const g = game(position, 'heaven');
   assert.ok(g.activate('w', 'd4', 'n'));
+  assert.equal(g.state.mana.w, 0);
   assert.equal(g.chess.get('d4').type, 'r');
   assert.ok(g.moves('d4').some((m) => m.to === 'c2'));
   assert.ok(!g.moves('d4').some((m) => m.to === 'd3'));

@@ -374,6 +374,58 @@ test('draft clock follows the actor, bans survive color swaps and spectators can
   assert.deepEqual(next.lobby.bans, ['gold', 'heaven']);
 });
 
+test('a tournament restores legacy Gojo turns and switches technique rules at the first new action', async () => {
+  const { cup, db } = await setup(2);
+  await cup.handle('start', null, player(0));
+  const match = (await view(cup)).rounds[0][0];
+  const id = match.id + '-1', w = user(match.players[0]), b = user(match.players[1]);
+  await cup.handle('enter', id, w);
+  await choose(cup, id, w, b, await cup.handle('enter', id, b), 'gojo', 'world');
+  const record = await db.read(id), old = structuredClone(record.value);
+  old.initial.mana.w = 100;
+  delete old.initial.position.techniqueRules;
+  delete old.initial.techniqueRulesFrom;
+  old.actions = [
+    { side: 'w', action: { type: 'ability', target: 'a7', choice: 'blue:a6' } },
+    { side: 'b', action: { type: 'move', from: 'b7', to: 'b6' } },
+  ];
+  await db.save([[record, old]]);
+  const before = await cup.handle('poll', id, w);
+  assert.equal(before.state.position.gojo.w, 1);
+  assert.equal(before.state.mana.w, 50);
+  const after = await cup.handle('action', id, w, {
+    type: 'ability', target: 'a2', choice: 'red:a4', version: before.version,
+  });
+  assert.equal(after.state.mana.w, 0);
+  assert.equal(after.clock.running, 'b');
+  assert.equal((await db.read(id)).value.techniqueRulesFrom, 2);
+  const restored = await cup.handle('poll', id, w);
+  assert.deepEqual(restored.state.position, after.state.position);
+});
+
+test('the live broadcast delivers Purple victims even after another move', async () => {
+  const { cup, db } = await setup(2);
+  await cup.handle('start', null, player(0));
+  const match = (await view(cup)).rounds[0][0];
+  const id = match.id + '-1', w = user(match.players[0]), b = user(match.players[1]);
+  await cup.handle('enter', id, w);
+  await choose(cup, id, w, b, await cup.handle('enter', id, b), 'gojo', 'world');
+  const record = await db.read(id), ready = structuredClone(record.value);
+  ready.initial.position.gojo.w = 2;
+  ready.initial.mana.w = 50;
+  await db.save([[record, ready]]);
+  const before = await cup.handle('poll', id, w);
+  const shot = await cup.handle('action', id, w, {
+    type: 'ability', target: 'd1', choice: 'purple:d8', version: before.version,
+  });
+  await cup.handle('action', id, b, { type: 'move', from: 'a7', to: 'a6', version: shot.version });
+  const watch = await cup.handle('watch', id, null);
+  assert.deepEqual(watch.board.purple, {
+    count: 1, target: 'd1', choice: 'purple:d8', victims: shot.state.events.at(-1).victims,
+  });
+  assert.equal(watch.board.purple.victims.length, 6);
+});
+
 test('a public broadcast hides secret arming and a new series has its own two bans', async () => {
   const { cup, db } = await setup(4);
   await cup.handle('start', null, player(0));

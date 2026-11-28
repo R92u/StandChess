@@ -102,14 +102,16 @@ test('a captured occupant does not pass its restriction to its captor; castling 
 });
 test('Gojo cannot push or pull a tower captive beyond its boundary', () => {
   const g = new StandGame(
-    '7k/8/8/8/2Rb4/8/8/K7 w - - 0 1',
+    '7k/8/8/8/2Rb4/8/7P/K7 w - - 0 1',
     150,
     { w: 'superfly', b: 'gojo' },
     'd4',
   );
   assert.ok(g.activate('w'));
   assert.ok(g.move('a1', 'a2'));
-  assert.equal(g.activate('b', 'c4', 'blue:b4'), false);
+  assert.ok(g.activate('b', 'c4', 'infinity'));
+  assert.ok(g.recharge());
+  assert.equal(g.activate('b', 'c4~1', 'blue:b4'), false);
   assert.equal(g.activate('b', 'd4', 'red:f4'), false);
-  assert.ok(g.activate('b', 'c4', 'blue:c5'));
+  assert.ok(g.activate('b', 'c4~1', 'blue:c5'));
 });

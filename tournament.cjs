@@ -74,8 +74,11 @@ function spectatorView(g) {
   const event = s.events.findLast(
     (e) => !(e.kind === 'ability' && e.stand === 'dust'),
   );
+  const shots = s.events.filter(e => e.stand === 'gojo' && e.choice?.startsWith('purple:'));
+  const shot = shots.at(-1);
   const view = {
     pieces,
+    purple: shot ? { count: shots.length, target: shot.target, choice: shot.choice, victims: shot.victims } : null,
     tower: s.tower,
     turn: game.turn(),
     stands: s.stands,
@@ -134,7 +137,7 @@ const materialized = new WeakMap();
 function board(g) {
   if (materialized.has(g)) return materialized.get(g);
   const game = g.initial
-    ? StandGame.restore(g.initial)
+    ? StandGame.restore(g.initial, true)
     : new StandGame(undefined, 0, {
         w: g.stands.w || 'crimson',
         b: g.stands.b || 'world',
@@ -146,11 +149,13 @@ function board(g) {
     privateUpdates: { w: 0, b: 0 },
   };
   rememberDustPosition(room);
-  for (const row of g.actions) {
+  for (const [index, row] of g.actions.entries()) {
+    if (index === g.techniqueRulesFrom) game.useCurrentTechniques?.();
     if (!playAction(room, row.side, row.action))
       throw fail(503, 'Не удалось восстановить турнирную партию.');
     if (row.calamity) game.state.events.at(-1).calamity = row.calamity;
   }
+  if (!g.ended) game.useCurrentTechniques?.();
   if (g.ended) room.version++;
   materialized.set(g, room);
   return room;
@@ -394,6 +399,7 @@ class Tournament {
           g = {
             ...g,
             left: clockView(g, now).left,
+            techniqueRulesFrom: room.game.state.techniqueRulesFrom,
             actions: [
               ...g.actions,
               {

@@ -1,17 +1,26 @@
 (() => {
   'use strict';
-  const board = document.getElementById('board');
+  const arena = document.getElementById('board');
   const texture = new Image();
   const art = new Map();
   let frame = 0,
     canvas,
     cinema,
     concealed,
+    align,
+    observer,
     sound;
   const clamp = (x) => Math.max(0, Math.min(1, x));
   const ease = (x) => 1 - (1 - clamp(x)) ** 3;
   function stop() {
     cancelAnimationFrame(frame);
+    if (align) {
+      window.removeEventListener('scroll', align, true);
+      window.removeEventListener('resize', align);
+      window.visualViewport?.removeEventListener('resize', align);
+      observer?.disconnect();
+      align = observer = null;
+    }
     canvas?.remove();
     cinema?.remove();
     cinema = null;
@@ -30,14 +39,14 @@
     }
     return art.get(key);
   }
-  function play(event, audio) {
+  function play(event, audio, board = arena) {
     stop();
     sound = audio;
     const [mode, dest] = event.choice.split(':');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const duration = reduced
-      ? 0.38
-      : { purple: 10.28, infinity: 1.32, blue: 1.52, red: 1.38 }[mode];
+      ? (mode === 'purple' ? 1.5 : 0.38)
+      : { purple: 10.75, infinity: 1.32, blue: 1.52, red: 1.38 }[mode];
     const layer = (canvas = document.createElement('canvas'));
     layer.className = 'gojo-fx';
     layer.dataset.technique = mode;
@@ -48,33 +57,49 @@
     layer.width = Math.max(1, Math.round(rect.width * scale));
     layer.height = Math.max(1, Math.round(rect.height * scale));
     const ctx = layer.getContext('2d');
-    if (!ctx) {
+    if (!ctx && mode !== 'purple') {
       stop();
       return;
     }
-    const cols = board.classList.contains('house-board') ? 9 : 8;
+    const cols = board.querySelector('[data-square="i4"]') ? 9 : 8;
     const flipped = board.classList.contains('flipped');
     const tile = layer.width / cols;
-    ctx.scale(tile, layer.height / 8);
-    let light;
+    ctx?.scale(tile, layer.height / 8);
+    let light, view, fallback;
     if (mode === 'purple') {
       cinema = document.createElement('div');
       cinema.className = 'purple-night' + (reduced ? ' quiet' : '');
       cinema.setAttribute('aria-hidden', 'true');
-      const view = document.createElement('div');
+      view = document.createElement('div');
       view.className = 'purple-stage';
-      Object.assign(view.style, {
-        left: rect.left + 'px',
-        top: rect.top + 'px',
-        width: rect.width + 'px',
-        height: rect.height + 'px',
-      });
+      const host = board.closest('dialog') || document.body;
+      align = () => {
+        const current = board.isConnected ? board : host.querySelector('.cup-live-board');
+        if (!current) return stop();
+        const box = current.getBoundingClientRect();
+        Object.assign(view.style, {
+          left: box.left + 'px', top: box.top + 'px',
+          width: box.width + 'px', height: box.height + 'px',
+        });
+      };
+      align();
+      window.addEventListener('scroll', align, { capture: true, passive: true });
+      window.addEventListener('resize', align);
+      window.visualViewport?.addEventListener('resize', align);
+      observer = new ResizeObserver(align);
+      observer.observe(board);
       const lit = document.createElement('canvas');
       lit.width = layer.width;
       lit.height = layer.height;
       view.append(lit, layer);
       cinema.append(view);
-      document.body.append(cinema);
+      host.append(cinema);
+      if (!ctx) {
+        fallback = document.createElement('div');
+        fallback.className = 'purple-projectile';
+        fallback.style.width = (120 / cols) + '%';
+        view.append(fallback);
+      }
       light = lit.getContext('2d');
       light?.scale(tile, layer.height / 8);
     }
@@ -96,14 +121,14 @@
       endX += offsetX;
       y += offsetY;
       endY += offsetY;
-      ctx.beginPath();
-      ctx.rect(
+      ctx?.beginPath();
+      ctx?.rect(
         Math.min(x, endX) - (offsetX ? 1 : 0.5),
         Math.min(y, endY) - (offsetY ? 1 : 0.5),
         offsetX ? 2 : 8,
         offsetY ? 2 : 8,
       );
-      ctx.clip();
+      ctx?.clip();
       if (event.target[1] === '1' && dest[1] === '8') {
         y = flipped ? 0 : 8;
         endY = flipped ? 8 : 0;
@@ -114,12 +139,24 @@
     const length = Math.hypot(dx, dy) || 1;
     const fx = dx / length,
       fy = dy / length;
-    const victims = (event.victims || []).map((u) => ({
-      pos: point(u.square),
-      img: sprite(u),
-    }));
+    const victims = (event.victims || []).map((u) => {
+      const pos = point(u.square);
+      const img = sprite(u);
+      const ghost = document.createElement('img');
+      ghost.src = img.src;
+      ghost.alt = '';
+      ghost.className = 'purple-victim';
+      ghost.dataset.square = u.square;
+      Object.assign(ghost.style, {
+        left: ((pos[0] - 0.5) * 100 / cols) + '%',
+        top: ((pos[1] - 0.5) * 12.5) + '%',
+        width: (100 / cols) + '%',
+      });
+      view.prepend(ghost);
+      return { pos, img, ghost, distance: (pos[0] - x) * fx + (pos[1] - y) * fy };
+    });
     const nearby = light
-      ? [...board.querySelectorAll('.sq img[src*="assets/mobile/"]')].map(
+      ? [...board.querySelectorAll('[data-square] img[src*="assets/mobile/"]')].map(
           (img) => {
             const cell = img.closest('[data-square]');
             const box = img.getBoundingClientRect();
@@ -144,6 +181,7 @@
         sprite = document.createElement('canvas');
         sprite.width = sprite.height = 96;
         const paint = sprite.getContext('2d');
+        if (!paint) return;
         paint.drawImage(unit.img, 0, 0, 96, 96);
         paint.globalCompositeOperation = 'source-atop';
         paint.fillStyle = 'rgba(204,125,255,.68)';
@@ -159,7 +197,7 @@
         unit.height ?? 1,
       );
     }
-    function illuminate(px, py, travel, released) {
+    function illuminate(px, py) {
       if (!light) return;
       light.globalAlpha = 1;
       light.clearRect(0, 0, cols, 8);
@@ -172,8 +210,7 @@
       light.fillRect(px - radius, py - radius, radius * 2, radius * 2);
       for (const unit of nearby) litPiece(unit, px, py);
       for (const unit of victims) {
-        const along = (unit.pos[0] - x) * fx + (unit.pos[1] - y) * fy;
-        if (!released || along > length * travel + 0.15) litPiece(unit, px, py);
+        if (unit.ghost.isConnected) litPiece(unit, px, py);
       }
       light.globalAlpha = 1;
     }
@@ -265,20 +302,41 @@
       }
     }
     const start = performance.now();
-    let last = -100;
+    let last = -100, previous = start, elapsed = 0;
     function draw(now) {
       if (!canvas || layer !== canvas) return;
-      const t = (now - start) / 1000;
+      if (!document.hidden) elapsed += Math.min(120, now - previous) / 1000;
+      previous = now;
+      const t = elapsed;
       if (t >= duration) {
+        const finished = cinema;
         stop();
+        finished?.dispatchEvent(new Event('flightend'));
         return;
       }
       frame = requestAnimationFrame(draw);
       if (now - last < 1000 / 36) return;
       last = now;
-      ctx.clearRect(0, 0, cols, 8);
+      ctx?.clearRect(0, 0, cols, 8);
+      const launch = reduced ? 0.18 : 9.03;
+      const travel = clamp((t - launch) / (reduced ? 1.1 : 1.38));
+      const px = x + dx * travel, py = y + dy * travel;
+      if (mode === 'purple') {
+        for (const unit of victims)
+          if (unit.ghost.isConnected && t >= launch && unit.distance <= length * travel)
+            unit.ghost.remove();
+        illuminate(px, py);
+        if (fallback) {
+          fallback.style.left = (px * 100 / cols) + '%';
+          fallback.style.top = (py * 12.5) + '%';
+          return;
+        }
+        if (reduced) {
+          glow(px, py, 0.82, colors.purple, 0.75);
+          return;
+        }
+      }
       if (reduced) {
-        illuminate(x, y, 0, false);
         glow(x, y, 0.65, colors[mode], 0.6);
         if (dest) glow(endX, endY, 0.65, colors[mode], 0.6);
         return;
@@ -324,10 +382,6 @@
         ctx.globalAlpha = 1;
         return;
       }
-      const travel = ease((t - 9.03) / 0.88),
-        px = x + dx * travel,
-        py = y + dy * travel;
-      illuminate(px, py, travel, t >= 9.03);
       ctx.globalAlpha = clamp((duration - t) / 0.34);
       if (t < 3.15) {
         const gap = 0.72 * (1 - ease((t - 0.58) / 2.55)),
@@ -365,8 +419,14 @@
     draw(start);
   }
   window.addEventListener('pagehide', stop);
-  window.addEventListener('resize', stop);
-  window.addEventListener('scroll', stop, { passive: true });
-  board.addEventListener('pointerdown', stop);
-  window.GojoFX = { play, stop };
+  arena.addEventListener('pointerdown', () => { if (!cinema) stop(); });
+  window.GojoFX = {
+    play, stop,
+    get firing() { return !!cinema; },
+    afterFlight(action) {
+      if (!cinema) return false;
+      cinema.addEventListener('flightend', action, { once: true });
+      return true;
+    },
+  };
 })();

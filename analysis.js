@@ -254,12 +254,7 @@
       .filter(Boolean);
   }
   function restoreForAnalysis(snapshot) {
-    const g = StandGame.restore(snapshot);
-    if (snapshot.position?.stickyRules === 1) {
-      g.p.stickyRules = 1;
-      if (g.state.lastMove?.previous) g.state.lastMove.previous.stickyRules = 1;
-    }
-    return g;
+    return StandGame.restore(snapshot, true);
   }
   const openingLines = [
     'e2e4 e7e5 g1f3 b8c6 f1c4 f8c5',

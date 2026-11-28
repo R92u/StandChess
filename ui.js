@@ -187,6 +187,7 @@
       s.tower,
       s.towerRadius,
       s.stickyRulesFrom > 0 ? 1 : 2,
+      s.techniqueRulesFrom > 0 ? 1 : 2,
     );
   }
   const visibleEvents = (g) =>
@@ -235,7 +236,7 @@
       for (const at of checkpoints.keys())
         if (at <= index && at > nearest) nearest = at;
       if (nearest >= 0 && (!replay || nearest !== fromIndex))
-        replay = StandGame.restore(checkpoints.get(nearest));
+        replay = StandGame.restore(checkpoints.get(nearest), true);
       replay ||= replayStart();
       let at = visibleEvents(replay).length;
       let remaining = index - at;
@@ -249,6 +250,7 @@
           replay.state.events.length === game.state.stickyRulesFrom
         )
           replay.useCurrentStickyRules();
+        if (replay.state.events.length === game.state.techniqueRulesFrom) replay.useCurrentTechniques?.();
         const ok = StandAnalysis.apply(replay, e);
         if (!ok) {
           review = null;
@@ -342,7 +344,7 @@
       token.dataset.ply = stripCount + 1;
       track.append(token);
       if (
-        e.color === 'b' &&
+        e.color === 'b' && !e.keepsTurn &&
         (e.kind === 'move' ||
           ['sticky', 'diamond', 'gold', 'kiss', 'heaven'].includes(e.stand) ||
           (e.stand === 'gojo' && e.choice !== 'infinity'))
@@ -423,7 +425,7 @@
     promote = null;
   }
   function changed(move, pose) {
-    window.GojoFX.stop();
+    if (!window.GojoFX.firing) window.GojoFX.stop();
     review = null;
     resetSelection();
     if (!online.id) storage.write('match', JSON.stringify(game.state));
@@ -832,7 +834,7 @@
               ['diamond', 'gold', 'heaven', 'kiss', 'sticky'].includes(
                 e.stand,
               )))) &&
-        !e.erased,
+        !e.erased && !e.keepsTurn,
     ).length;
     $('event-count').textContent =
       count + ' ' + plural(count, 'ход', 'хода', 'ходов');
@@ -1151,7 +1153,7 @@
     let worker = null;
     try {
       if (location.protocol !== 'file:' && typeof Worker !== 'undefined')
-        worker = new Worker('analysis-worker.js?v=6');
+        worker = new Worker('analysis-worker.js?v=7');
       async function analyse(before, after, event) {
         if (worker) {
           try {
@@ -1185,6 +1187,7 @@
           position.state.events.length === live.state.stickyRulesFrom
         )
           position.useCurrentStickyRules();
+        if (position.state.events.length === live.state.techniqueRulesFrom) position.useCurrentTechniques?.();
         const before = position.snapshot();
         if (remote) position = await frame(index + 1);
         else if (!StandAnalysis.apply(position, event)) throw Error('history');
@@ -1329,7 +1332,7 @@
         heaven: 'Выберите фигуру в радиусе трёх клеток от своего короля.',
         dust: 'Выберите свою фигуру для тайной метки.',
         sticky:
-          'Выберите свою или чужую фигуру, кроме короля. Она станет прозрачной и неподвижной. Активация завершит ход.',
+          'Выберите свою или чужую фигуру, кроме короля. Она станет прозрачной и неподвижной. Затем можно сделать ход другой фигурой.',
       }[s.stands[targeting]];
     if (gojoMode && targeting) {
       const hint = $('target-hint');
@@ -1400,11 +1403,11 @@
       }
       const max = stand.cost || MAX_MANA;
       const capacity = stand.manaCap || max;
-      const ultimate = id === 'gojo' && s.position.gojo[side] === 2;
+      const stage = s.position?.gojo?.[side];
+      const technique = ['Бесконечность', 'Синий или Красный', 'Фиолетовый'][stage];
+      const ultimate = id === 'gojo' && stage === 2;
       if (id === 'gojo') {
-        card.querySelector('.power-name').textContent = ultimate
-          ? 'Ультимейт готов · Фиолетовый'
-          : 'До ультимейта · ' + s.position.gojo[side] + '/2 техник';
+        card.querySelector('.power-name').textContent = 'Техника ' + (stage + 1) + '/3 · ' + technique;
         card.classList.toggle('ultimate-ready', ultimate);
       }
       const mergeButton = $('merge-' + side);
@@ -1444,7 +1447,7 @@
         Boolean(blocked) || !mayPlay() || (online.id && online.side !== side);
       btn.title = blocked || 'Потратить ' + max + ' маны';
       let action = targeting === side ? 'Отмена выбора' : stand.action;
-      if (ultimate && targeting !== side) action = 'Фиолетовый · 50 маны';
+      if (id === 'gojo' && targeting !== side) action = technique + ' · ' + max + ' маны';
       if (blocked) {
         if (result) action = 'Партия завершена';
         else if (s.freeze) action = 'Время остановлено';
@@ -1925,12 +1928,14 @@
   });
   function playCalamity(victims) {
     if (!victims?.length) return false;
+    if (window.GojoFX.afterFlight(() => playCalamity(victims))) return true;
     window.StandEffects.stop();
     playClip('calamity');
     window.BoardStandFX.playCalamities(victims);
     return true;
   }
   function playStand(id, target, expected) {
+    if (window.GojoFX.afterFlight(() => playStand(id, target, expected))) return;
     window.GojoFX.stop();
     if (id === 'dust') {
       playClip('dust');
@@ -2006,7 +2011,8 @@
       return;
     }
     changed();
-    if (playCalamity(game.state.events.at(-1)?.calamity)) return;
+    const event = game.state.events.at(-1);
+    if (!event.choice?.startsWith('purple:') && playCalamity(event.calamity)) return;
     const id = game.state.stands[color];
     playStand(
       id,
@@ -2060,13 +2066,13 @@
           gojoMode = mode;
           render();
         };
-        if (game.p.gojo[color] === 2) begin('purple');
+        if (game.p.gojo[color] === 0) begin('infinity');
+        else if (game.p.gojo[color] === 2) begin('purple');
         else {
           const modes = new Set(
             game.choices(color).map((o) => o.choice.split(':')[0]),
           );
           const labels = {
-            infinity: 'Бесконечность · защита без потери хода',
             blue: 'Синий · сместить чужую на 1 клетку',
             red: 'Красный · сместить свою на 2 клетки',
           };
@@ -2264,6 +2270,7 @@
     if (!$('online').open) $('online').showModal();
   }
   function restoreLocalRoom() {
+    window.GojoFX.stop();
     review = null;
     motion.clear();
     online.reset();
@@ -2285,7 +2292,7 @@
     toast(error.message || 'Не удалось передать ход.');
   }
   function applyRoomState(data, first) {
-    window.GojoFX.stop();
+    if (first || !window.GojoFX.firing) window.GojoFX.stop();
     const previous = game.state;
     game = StandGame.restore(data.state);
     if (data.clock?.ended?.reason === 'resign') {
@@ -2359,7 +2366,9 @@
         }
       }
       if (frozen && !data.state.freeze) effect = 'resume';
-      if (explosion) playStand('detonate', explosion.square, explosion);
+      const purple = updates.findLast(e => e.stand === 'gojo' && e.choice?.startsWith('purple:'));
+      if (purple) playStand('gojo', purple.target, purple);
+      else if (explosion) playStand('detonate', explosion.square, explosion);
       else if (!playCalamity(hits) && effect)
         playStand(effect, target, expected);
     }
@@ -2487,6 +2496,7 @@
     $('restart').showModal();
   };
   $('restart-confirm').onclick = () => {
+    window.GojoFX.stop();
     showTowerZone = true;
     game = new StandGame(undefined, 0, {
       w: $('pick-w').value,

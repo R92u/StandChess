@@ -1,4 +1,4 @@
 ---
 layout: null
 ---
-{"revision":"{{ site.github.build_revision }}","published":{{ site.time | date: '%s' }},"apkCode":13,"apkVersion":"1.7.0","patches":{% include_relative assets/patches.json %}}
+{"revision":"{{ site.github.build_revision }}","published":{{ site.time | date: '%s' }},"apkCode":14,"apkVersion":"1.8.0","patches":{% include_relative assets/patches.json %}}

@@ -56,7 +56,7 @@
         p.stands[piece.color] === 'house' &&
         piece.type !== 'k');
     const price = (p, c) => STANDS[p.stands[c]].cost || 100;
-    const cap = (p, c) => STANDS[p.stands[c]].manaCap || price(p, c);
+    const cap = (p, c) => p.stands[c] === 'gojo' && p.techniqueRules === 1 ? 100 : STANDS[p.stands[c]].manaCap || price(p, c);
     const cellOf = (key) => key.slice(0, 2);
     const phased = (key) => key.length > 2;
     function phaseKey(p, square) {
@@ -449,7 +449,9 @@
       }
       for (const [key, unit] of Object.entries(p.units)) {
         if (unit.type === 'k') continue;
-        if (!phased(key)) list.push({ target: key, choice: 'infinity' });
+        if ((p.techniqueRules === 1 || p.gojo[c] === 0) && !phased(key))
+          list.push({ target: key, choice: 'infinity' });
+        if (p.techniqueRules !== 1 && p.gojo[c] === 0) continue;
         if (frozenBySticky(p, unit)) continue;
         const own = unit.color === c,
           length = own ? 2 : 1;
@@ -575,8 +577,15 @@
       }
       if (id === 'gold')
         n.units[target] = { ...u, type: choice, walk: undefined };
-      if (id === 'sticky')
+      if (id === 'sticky') {
         n.units[target] = { ...u, transparent: { caster: c, turns: 2 } };
+        if (p.techniqueRules !== 1) {
+          if (n.wonder[other(c)] && !check(p, other(c)))
+            resolveWonder(n, c, false, victims);
+          settleInfinity(n);
+          return n;
+        }
+      }
       if (id === 'heaven')
         n.units[target] = {
           ...u,
@@ -640,6 +649,7 @@
       if (id === 'echoes' || id === 'dust') return true;
       const next = applyChoice(p, c, option);
       if (!next || !validPosition(next, c)) return false;
+      if (id === 'sticky' && p.techniqueRules !== 1) return !!legal(next, null, true).length;
       if (id !== 'gojo') return true;
       if (option.choice === 'infinity') {
         if (legal(next, null, true).length) return true;
@@ -668,6 +678,7 @@
         tower,
         towerRadius,
         stickyRules = 2,
+        techniqueRules = 2,
       ) {
         const base = new Base(
           fenText,
@@ -697,6 +708,10 @@
         if (Object.values(s.stands).includes('sticky')) {
           p.stickyRules = stickyRules;
           s.stickyRulesFrom = 0;
+        }
+        if (Object.values(s.stands).some(id => id === 'gojo' || id === 'sticky')) {
+          p.techniqueRules = techniqueRules;
+          if (techniqueRules === 2) s.techniqueRulesFrom = 0;
         }
         if (Object.values(s.stands).includes('gojo')) p.gojo = { w: 0, b: 0 };
         for (const sq of standard) {
@@ -732,7 +747,7 @@
       snapshot() {
         return copy(this.state);
       }
-      static restore(data) {
+      static restore(data, historical = false) {
         if (!data?.position?.units || !data.positions?.length)
           throw Error('Повреждённая позиция');
         const g = Object.create(this.prototype);
@@ -742,11 +757,32 @@
         if (g.state.lastMove?.previous)
           g.state.lastMove.previous.towerRadius = g.state.towerRadius;
         g.attach();
-        if (Object.values(g.p.stands).includes('sticky')) {
+        if (Object.values(g.p.stands).some(id => id === 'gojo' || id === 'sticky')) {
+          g.p.techniqueRules ??= 1;
+          if (!historical) g.useCurrentTechniques();
+        }
+        if (!historical && Object.values(g.p.stands).includes('sticky')) {
           g.state.stickyRulesFrom ??= g.state.events.length;
           g.useCurrentStickyRules();
         }
         return g;
+      }
+      useCurrentTechniques() {
+        if (this.p.techniqueRules !== 1) return;
+        const s = this.state;
+        s.techniqueRulesFrom = s.events.length;
+        this.p.techniqueRules = 2;
+        if (s.lastMove?.previous) s.lastMove.previous.techniqueRules = 2;
+        for (const side of ['w', 'b']) {
+          if (s.stands[side] !== 'gojo') continue;
+          const limit = cap(this.p, side);
+          if (s.mana[side] > limit) {
+            if (s.lastMove?.color === side)
+              s.lastMove.manaEarned = Math.max(0, s.lastMove.manaEarned - (s.mana[side] - limit));
+            s.mana[side] = limit;
+          }
+        }
+        this.cache.clear();
       }
       useCurrentStickyRules() {
         this.p.stickyRules = 2;
@@ -1028,10 +1064,8 @@
                 type: p.units[target].walk || p.units[target].type,
               };
           }
-          if (
-            !['echoes', 'dust'].includes(id) &&
-            !(id === 'gojo' && choice === 'infinity')
-          )
+          if (id === 'sticky' && p.techniqueRules !== 1) event.keepsTurn = true;
+          if (s.position.side !== c)
             s.lastMove = {
               previous: p,
               before: fen(p),
@@ -1122,7 +1156,7 @@
     }
     class Match extends Base {
       static purpleBand = purpleBand;
-      constructor(fen, mana, stands, tower, towerRadius, stickyRules) {
+      constructor(fen, mana, stands, tower, towerRadius, stickyRules, techniqueRules) {
         if (advanced(stands))
           return new ExtendedGame(
             fen,
@@ -1131,12 +1165,13 @@
             tower,
             towerRadius,
             stickyRules,
+            techniqueRules,
           );
         super(fen, mana, stands, tower, towerRadius);
       }
-      static restore(data) {
+      static restore(data, historical = false) {
         return advanced(data?.stands)
-          ? ExtendedGame.restore(data)
+          ? ExtendedGame.restore(data, historical)
           : Base.restore(data);
       }
     }

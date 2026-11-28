@@ -68,6 +68,7 @@
   }
   let lobbyId,
     watchId,
+    seenPurple,
     detailClock,
     received,
     draftKey = '';
@@ -83,6 +84,7 @@
         history.replaceState(null, '', url);
       }
     }
+    if (watchId) window.GojoFX.stop();
     watchId = lobbyId = detailClock = null;
     draftKey = cache = '';
   }
@@ -201,6 +203,7 @@
     const data = await request(endpoint(id, 'watch'));
     if (!panel.open) return;
     watchId = id;
+    seenPurple = null;
     draftKey = '';
     renderWatch(data);
   }
@@ -266,6 +269,10 @@
         }
       }
       content.append(grid);
+      const shotKey = data.number + '/' + (board.purple?.count || 0);
+      if (seenPurple !== null && seenPurple !== shotKey && board.purple)
+        window.GojoFX.play(board.purple, null, grid);
+      seenPurple = shotKey;
       const stands = el('div', null, 'cup-watch-stands');
       for (const side of ['w', 'b']) {
         const mana = board.mana?.[side];
