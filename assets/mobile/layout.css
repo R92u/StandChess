@@ -167,6 +167,10 @@ main,
 .sq:has(.shadow-mark) > img { position: relative; }
 .stand-card.todo { --accent: #ffce87; --art: #8b6ba6; --edge: #a37e9c; --base: #322a40; --shade: #514057; }
 .stand-card.megumi { --accent: #9cdbef; --art: #4d7398; --edge: #7792b2; --base: #202d41; --shade: #37485e; }
+.stand-card:is(.todo, .megumi) .art-scene img {
+  top: 0; right: 0; width: 52%; height: 100%; object-fit: cover; object-position: 60% center;
+}
+.stand-card.megumi .art-scene img { object-position: 27% center; }
 #board .sq .clap-afterimage { position: absolute; inset: 0; filter: sepia(1) saturate(2); pointer-events: none; }
 .clap-ring, .shadow-ripple { transform-origin: center; animation: sorcerer-ripple .5s ease-out both; }
 .clap-ring { animation-duration: .26s; }

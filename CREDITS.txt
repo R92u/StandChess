@@ -78,7 +78,10 @@ Project Nayuki, QR Code generator library (MIT).
 https://www.nayuki.io/page/qr-code-generator-library
 Текст лицензии в vendor/qrcodegen.js.
 
-Аой Тодо и Мэгуми Фусигуро — персонажи «Магической битвы». Иллюстрации созданы с помощью ImageGen для StandChess. Хлопок и звук перехода созданы для игры.
+Аой Тодо и Мэгуми Фусигуро — кадры из официальных клипов Crunchyroll по аниме «Магическая битва».
+Аой Тодо — Boogie Woogie. https://www.youtube.com/watch?v=v-CpYSTDbek
+Мэгуми Фусигуро — Megumi Maki Combo! https://www.youtube.com/watch?v=5RkPNJkwYGM
+Хлопок и звук перехода созданы для StandChess.
 
 Шрифты
 Inter — Rasmus Andersson. Barlow Condensed — Jeremy Tribby.
