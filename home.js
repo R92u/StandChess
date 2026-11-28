@@ -28,6 +28,11 @@
   window.StandHome = {
     board,
     route,
+    finishDuel(id) {
+      if (endedDuels.has(id)) return;
+      endedDuels.add(id);
+      paint();
+    },
     position(label, started, finished) {
       $('home-position').textContent = label;
       $('dock-play').textContent = finished
@@ -126,24 +131,40 @@
   }
   const mine = () => account?.state.user?.uid;
   const other = (r) => (r.from === mine() ? r.to : r.from);
-  let instance, checkingInstance, verifiedAt = 0;
+  let instance, checkingInstance, verifiedAt = 0, checkedIds = '', duelListKey = '';
+  const endedDuels = new Set(), liveDuels = new Set();
   const fresh = (r) =>
     (!instance || r.status !== 'accepted' || r.instance === instance) &&
-    ((r.accepted || r.created)?.toMillis() > Date.now() - 86400000 || !r.created);
+    (liveDuels.has(r.id) || (r.accepted || r.created)?.toMillis() > Date.now() - 86400000 || !r.created);
   function refreshInstance() {
-    if (checkingInstance || Date.now() - verifiedAt < 30000 ||
-        !account?.state.duels.some(r => r.status === 'accepted')) return;
+    const ids = account?.state.duels.filter(r => r.status === 'accepted').map(r => r.id).sort() || [];
+    const key = ids.join(',');
+    if (!ids.length || checkingInstance || (key === checkedIds && Date.now() - verifiedAt < 30000)) return;
+    checkedIds = key;
     verifiedAt = Date.now();
-    checkingInstance = fetch(window.StandRoom.backend + '/api/duels/instance', {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(90000),
-    }).then(async response => {
-      if (response.ok) {
-        instance = (await response.json()).instance;
-        paint();
+    const batches = [];
+    for (let i = 0; i < ids.length; i += 48) {
+      const url = window.StandRoom.backend + '/api/duels/instance?ids=' + ids.slice(i, i + 48).join(',');
+      batches.push(fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) }).then(r => {
+        if (!r.ok) throw Error();
+        return r.json();
+      }));
+    }
+    checkingInstance = Promise.all(batches).then(results => {
+      instance = results[0].instance;
+      liveDuels.clear();
+      for (const result of results) {
+        for (const id of result.live || []) liveDuels.add(id);
+        for (const id of result.ended || []) endedDuels.add(id);
       }
-    }).catch(() => {}).finally(() => { checkingInstance = null; });
+    }).catch(() => {}).finally(() => { checkingInstance = null; paint(); });
   }
+  const refreshHomeDuels = () => {
+    if (!document.hidden && document.documentElement.dataset.view === 'home') refreshInstance();
+  };
+  setInterval(refreshHomeDuels, 30000);
+  document.addEventListener('visibilitychange', refreshHomeDuels);
+  window.addEventListener('hashchange', refreshHomeDuels);
   const alertBox = $('duel-alert');
   const hiddenInvites = new Set();
   let alertBusy = false;
@@ -191,8 +212,7 @@
         } catch (error) {
           feedback.textContent = describe(error);
           if (account.state.duels.some(r => r.id === invite.id && r.status === 'accepted')) {
-            await open('inbox');
-            say(describe(error));
+            duelError(error);
           }
         } finally {
           alertBusy = false;
@@ -214,13 +234,16 @@
   const modalObserver = new MutationObserver(() => { if (account) showInvite(); });
   for (const dialog of document.querySelectorAll('dialog'))
     modalObserver.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  function duelError(error) {
+    if (panel.open) panel.close();
+    location.hash = 'home';
+    $('active-duel-feedback').textContent = describe(error);
+  }
   async function enter(id) {
+    $('active-duel-feedback').textContent = '';
     attemptedDuel = id;
     const token = await account.token();
     await window.StandDuels.enter(id, token);
-    try {
-      sessionStorage.setItem('standchess.duel-open.' + id, '1');
-    } catch {}
     paint();
     panel.close();
   }
@@ -284,10 +307,41 @@
     r.append(element('strong', label), c);
     return r;
   }
+  function renderActiveDuels(records) {
+    const section = $('active-duels'), list = $('active-duel-list');
+    const active = records.filter(r => r.status === 'accepted' && fresh(r) && !endedDuels.has(r.id))
+      .sort((a, b) => (b.accepted?.toMillis() || 0) - (a.accepted?.toMillis() || 0));
+    section.hidden = !mine();
+    const key = JSON.stringify([mine(), active.map(r => [r.id, account.nickOf(other(r)), r.hostStand, r.guestStand])]);
+    if (key === duelListKey) return;
+    duelListKey = key;
+    list.replaceChildren();
+    if (!active.length) list.append(element('p', 'Сейчас нет активных дуэлей.', 'duel-empty'));
+    for (const r of active) {
+      const white = r.from === mine(), stand = white ? r.hostStand : r.guestStand;
+      const card = element('div', undefined, 'home-duel'), detail = element('div');
+      const name = account.nickOf(other(r));
+      detail.append(element('strong', name), element('small', (white ? 'Вы за белых' : 'Вы за чёрных') + ' · ' + window.StandChess.STANDS[stand].name));
+      const join = element('button', 'К доске', 'home-play'), message = element('p');
+      join.setAttribute('aria-label', 'К доске · ' + name);
+      message.setAttribute('role', 'status');
+      join.onclick = async () => {
+        join.disabled = true;
+        message.textContent = '';
+        try { await enter(r.id); }
+        catch (error) {
+          message.textContent = describe(error);
+          if (error.status === 410) { endedDuels.add(r.id); paint(); }
+        } finally { join.disabled = false; }
+      };
+      card.append(detail, join, message);
+      list.append(card);
+    }
+  }
   function invites() {
     const s = account.state;
     const requests = s.friends.filter((r) => r.status === 'pending');
-    const duels = s.duels.filter(fresh);
+    const duels = s.duels.filter(r => r.status === 'pending' && fresh(r));
     if (!requests.length && !duels.length)
       body.append(
         element('p', 'Здесь появятся заявки в друзья и вызовы на дуэль.'),
@@ -314,25 +368,14 @@
     }
     for (const r of duels) {
       const incoming = r.to === mine(),
-        accepted = r.status === 'accepted',
         controls = [];
-      if (accepted) controls.push(action('К доске', () => enter(r.id), true));
-      else if (incoming)
+      if (incoming)
         controls.push(action('Принять вызов', () => change('accept', r), true));
-      if (!accepted)
-        controls.push(
-          action(incoming ? 'Отклонить' : 'Отозвать', () =>
-            account.dismiss('duels', r.id),
-          ),
-        );
+      controls.push(action(incoming ? 'Отклонить' : 'Отозвать', () => account.dismiss('duels', r.id)));
       body.append(
         row(
           account.nickOf(other(r)) +
-            (accepted
-              ? ' · дуэль'
-              : incoming
-                ? ' вызывает на дуэль'
-                : ' · ожидаем ответа'),
+            (incoming ? ' вызывает на дуэль' : ' · ожидаем ответа'),
           ...controls,
         ),
       );
@@ -347,18 +390,8 @@
     const count =
       s.friends.filter((r) => r.to === mine() && r.status === 'pending')
         .length +
-      s.duels.filter((r) => {
-        if (!fresh(r)) return false;
-        if (r.status === 'pending') return r.to === mine();
-        try {
-          return (
-            r.from === mine() &&
-            !sessionStorage.getItem('standchess.duel-open.' + r.id)
-          );
-        } catch {
-          return false;
-        }
-      }).length;
+      s.duels.filter(r => r.status === 'pending' && r.to === mine() && fresh(r)).length;
+    renderActiveDuels(s.duels);
     $('home-nickname').textContent =
       s.nick || (s.user ? 'Выберите ник' : 'Гость');
     socialCount = count;
@@ -470,8 +503,7 @@
             if (accept) {
               const duelId = selected.id;
               await account.acceptDuel(duelId, select.value);
-              change('inbox');
-              await enter(duelId);
+              await enter(duelId).catch(duelError);
             } else {
               await account.challenge(id, select.value);
               change('inbox');
@@ -493,7 +525,7 @@
             say('Заявка отправлена.');
           },
         ),
-        action('Заявки и дуэли' + (count ? ' · ' + count : ''), () =>
+        action('Заявки и приглашения' + (count ? ' · ' + count : ''), () =>
           change('inbox'),
         ),
       );
@@ -553,6 +585,7 @@
       uid = mine();
     if (previousUid && previousUid !== uid) {
       hiddenInvites.clear();
+      $('active-duel-feedback').textContent = '';
       window.StandDuels?.leave();
     }
     previousUid = uid || null;
@@ -570,15 +603,14 @@
       /^[a-f0-9]{24}$/.test(id)
     ) {
       attemptedDuel = id;
-      enter(id).catch(async (e) => {
-        await open('inbox');
-        say(describe(e));
-      });
+      enter(id).catch(duelError);
+    } else if (id && state.ready && !state.nick && !panel.open) {
+      open('profile');
     }
   });
   try {
-    if (currentDuel() || location.hash === '#updates') open('inbox');
-    else if (localStorage.getItem('standchess.profile'))
+    if (location.hash === '#updates') open('inbox');
+    else if (currentDuel() || localStorage.getItem('standchess.profile'))
       load().catch((e) => say(describe(e)));
   } catch {}
 })();

@@ -77,10 +77,13 @@
     'dust',
     'sticky',
   ];
-  for (const id of extraStands)
-    clip[id] = new Audio('assets/audio/' + id + '.mp3');
+  for (const id of extraStands) {
+    const version = id === 'todo' || id === 'megumi' ? '?v=2' : '';
+    clip[id] = new Audio('assets/audio/' + id + '.mp3' + version);
+  }
   for (const id of [
     'enigma-shot',
+    'megumi-travel',
     'diavolo',
     'world-call',
     'calamity',
@@ -1514,7 +1517,7 @@
         type: move.walk || move.piece,
         color: move.color,
       });
-    else if (move.exit) playStand('megumi', to, { choice: move.exit });
+    else if (move.exit) playStand('megumi', to, move);
     else if (to[0] === 'i') playStand('house', to);
     if (wasFrozen && (!game.state.freeze || game.result()))
       window.StandEffects.play('resume', sound);
@@ -1950,6 +1953,10 @@
   }
   function playStand(id, target, expected) {
     if (window.GojoFX.afterFlight(() => playStand(id, target, expected))) return;
+    if (id === 'house' && !expected?.preview) {
+      window.BoardStandFX.play(id, target);
+      return;
+    }
     window.GojoFX.stop();
     if (id === 'dust') {
       playClip('dust');
@@ -1975,7 +1982,8 @@
       return;
     }
     playClip(
-      id === 'shot' ? 'enigma-shot' : id === 'detonate' ? 'dust-trigger' : id,
+      id === 'shot' ? 'enigma-shot' : id === 'detonate' ? 'dust-trigger' :
+        id === 'megumi' && expected?.exit ? 'megumi-travel' : id,
     );
     if (extraStands.includes(id) || id === 'shot' || id === 'detonate') {
       window.BoardStandFX.play(
@@ -2064,7 +2072,7 @@
   for (const color of ['w', 'b'])
     $('power-' + color).addEventListener('click', () => {
       if (game.state.stands[color] === 'house') {
-        playStand('house', 'i4');
+        playStand('house', 'i4', { preview: true });
         return;
       }
       if (game.abilityBlock(color) || !mayPlay()) return;
@@ -2310,6 +2318,7 @@
     if (first || !window.GojoFX.firing) window.GojoFX.stop();
     const previous = game.state;
     game = StandGame.restore(data.state);
+    if (online.duel && game.result()) window.StandHome.finishDuel(online.id);
     if (data.clock?.ended?.reason === 'resign') {
       detachMatch();
       toast('Игрок вышел. Победа ' + (data.clock.ended.winner === 'w' ? 'белых.' : 'чёрных.'));
@@ -2374,7 +2383,7 @@
             target = event.to;
             expected = { color: event.color, type: event.walk || event.piece };
           } else if (event.exit) {
-            effect = 'megumi'; target = event.to; expected = { choice: event.exit };
+            effect = 'megumi'; target = event.to; expected = event;
           } else if (event.to?.[0] === 'i') {
             effect = 'house';
             target = event.to;
@@ -2481,7 +2490,7 @@
         window.StandHome.board();
         return;
       }
-      if (online.id || enteringRoom)
+      if (enteringRoom || online.busy || (online.id && !online.duel))
         throw Error('Сначала выйдите из текущей онлайн-партии.');
       enteringRoom = true;
       try {

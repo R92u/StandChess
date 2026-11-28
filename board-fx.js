@@ -50,10 +50,11 @@
   ];
   const impact =
     '<g class="calamity-impact" fill="none" stroke="#fff0bc" stroke-width="2.4"><path d="m35 40-6-6m32 6 6-9m-4 27 10 4m-35-3-10 6m22-32-1-8"/><ellipse cx="50" cy="52" rx="19" ry="13" stroke-width="1.3"/></g>';
-  let active = [],
-    timer;
+  let active = [], cut, timer;
   function stop() {
     clearTimeout(timer);
+    cut?.remove();
+    cut = null;
     board.classList.remove('dust-rewind');
     board.querySelector('.dust-bait')?.classList.remove('dust-bait');
     for (const effect of active)
@@ -67,6 +68,7 @@
   function sync() {
     if (!active.length) return;
     const base = board.getBoundingClientRect();
+    if (!base.width || !base.height) return;
     for (const { node, square } of active) {
       const cell = board.querySelector('[data-square="' + square + '"]');
       node.hidden = !cell;
@@ -89,6 +91,13 @@
       node.style.top =
         ((rect.top - base.top + rect.height / 2) / base.height) * 100 + '%';
       node.style.width = (rect.width / base.width) * 165 + '%';
+    }
+    if (cut?.dataset.technique === 'megumi' && active.length === 2) {
+      const [a, b] = active.map(({node}) => [parseFloat(node.style.left), parseFloat(node.style.top)]);
+      const bend = Math.min(9, Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
+      const path = 'M' + a.join(' ') + ' Q' + ((a[0] + b[0]) / 2 + bend) + ' ' +
+        ((a[1] + b[1]) / 2 + bend) + ' ' + b.join(' ');
+      for (const line of cut.querySelectorAll('path')) line.setAttribute('d', path);
     }
   }
   function draw(node, id, square, victim) {
@@ -153,12 +162,21 @@
       layer.dataset.from = victim?.from || square;
     }
     draw(layer, id, square.slice(0, 2), victim);
-    if ((id === 'todo' || id === 'megumi') && victim?.choice) {
+    const otherSquare = victim?.exit || victim?.choice;
+    if ((id === 'todo' || id === 'megumi') && otherSquare) {
+      cut = document.createElement('div');
+      cut.className = 'technique-cut';
+      cut.dataset.technique = id;
+      cut.setAttribute('aria-hidden', 'true');
+      if (id === 'megumi') {
+        cut.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" fill="none" stroke-linecap="round"><path class="shadow-current" pathLength="100"/><path class="shadow-glint" pathLength="100"/></svg>';
+      }
+      layer.before(cut);
       const second = document.createElement('div');
       second.className = 'calamity-extra';
       second.setAttribute('aria-hidden', 'true');
       layer.after(second);
-      draw(second, id, victim.choice.slice(0, 2));
+      draw(second, id, otherSquare.slice(0, 2));
       if (id === 'todo' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         for (const [from, to] of [[square, victim.choice], [victim.choice, square]]) {
           const source = board.querySelector('[data-square="' + from.slice(0, 2) + '"]');
@@ -167,7 +185,11 @@
           const echo = dest.cloneNode(false);
           echo.className = 'clap-afterimage';
           source.append(echo);
-          const fade = echo.animate([{ opacity: .7 }, { opacity: 0 }], { duration: 220 });
+          const fade = echo.animate([
+            { opacity: .88, transform: 'scale(1)' },
+            { opacity: .42, transform: 'scale(.94, 1.07)', offset: .45 },
+            { opacity: 0, transform: 'scale(1.12, .96)' },
+          ], { duration: 320 });
           fade.onfinish = () => echo.remove();
         }
       }
@@ -177,7 +199,7 @@
       stop,
       matchMedia('(prefers-reduced-motion:reduce)').matches
         ? 400
-        : id === 'todo' ? 280 : id === 'megumi' ? 560 : id === 'detonate'
+        : id === 'todo' ? 430 : id === 'megumi' ? 950 : id === 'detonate'
           ? 1850
           : id === 'shot'
             ? 1450

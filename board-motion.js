@@ -22,7 +22,7 @@
   function bounds(name) {
     return flights.get(name)?.sprite.getBoundingClientRect();
   }
-  function slide(from, to, pose, preview = false) {
+  function slide(from, to, pose, preview = false, portal, reverse = false) {
     const start = square(from);
     const end = square(to);
     const key = preview ? from : to;
@@ -66,7 +66,7 @@
       size +
       ')';
     const tilt = Math.sign(dx);
-    const frames = pose
+    let frames = pose
       ? [{ transform: transform(0, 0, scale) }, { transform: transform(1) }]
       : [
           [0, 0, 0],
@@ -83,8 +83,26 @@
           offset,
           transform: transform(progress, tilt * angle),
         }));
+    if (portal) {
+      const gate = square(portal)?.getBoundingClientRect();
+      if (gate) {
+        const gx = (gate.left - box.left) / box.width * 100;
+        const gy = (gate.top - box.top) / box.height * 100;
+        const step = (offset, x, y, sx = 1, sy = sx, opacity = 1) => ({
+          offset, opacity, transform: 'translate3d(' + x + '%,' + y + '%,0) scale(' + sx + ',' + sy + ')',
+        });
+        sprite.style.transformOrigin = '50% 82%';
+        frames = reverse ? [
+          step(0, dx, dy), step(.25, dx, dy + 12, .64, .08, 0),
+          step(.46, gx, gy + 12, .64, .08, 0), step(.72, gx, gy), step(1, 0, 0),
+        ] : [
+          step(0, dx, dy, scale), step(.24, gx, gy), step(.47, gx, gy + 12, .64, .08, 0),
+          step(.58, 0, 12, .64, .08, 0), step(.86, 0, -2, 1.02, 1.04), step(1, 0, 0),
+        ];
+      }
+    }
     const animation = sprite.animate(frames, {
-      duration: pose ? 84 : 220,
+      duration: portal ? 650 : pose ? 84 : 220,
       easing: pose ? 'cubic-bezier(.45,0,.55,1)' : 'linear',
       fill: 'both',
     });
@@ -110,7 +128,7 @@
       dragPose ||
       (pending?.preview && pending.from === from ? bounds(to) : bounds(from));
     clear();
-    slide(move.exit && !reverse ? move.to : from, to, move.exit ? null : pose);
+    slide(from, to, pose, false, move.exit ? move.to : null, reverse);
     if (/^O-O/.test(move.san)) {
       const short = !move.san.startsWith('O-O-O');
       const a = (short ? 'h' : 'a') + from[1],

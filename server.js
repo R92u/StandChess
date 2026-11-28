@@ -128,6 +128,7 @@ async function roomApi(req, res, url, id, op) {
       return fail(res, 409, 'Позиция изменилась. Проверьте, чей сейчас ход.');
     const ok = playAction(room, side, action);
     if (!ok) return fail(res, 422, 'Действие недоступно в этой позиции.');
+    if (id.startsWith('duel:')) room.finished = Boolean(room.game.result());
   }
   if (!op && url.searchParams.has('at')) {
     const i = Number(url.searchParams.get('at'));
@@ -277,10 +278,19 @@ const server = http.createServer(async (req, res) => {
         );
         return data === null ? reply(res, 204) : reply(res, 200, data);
       }
-      if (instance)
-        return req.method === 'GET'
-          ? reply(res, 200, { instance: duelInstance })
-          : fail(res, 405, 'Требуется GET.');
+      if (instance) {
+        if (req.method !== 'GET') return fail(res, 405, 'Требуется GET.');
+        const ids = url.searchParams.get('ids');
+        if (!ids) return reply(res, 200, { instance: duelInstance });
+        const live = [], ended = [];
+        for (const id of ids.split(',').slice(0, 48)) {
+          if (!/^[0-9a-f]{24}$/.test(id)) continue;
+          const key = 'duel:' + id, room = rooms.get(key);
+          if (room?.finished || closedRooms.has(key)) ended.push(id);
+          else if (room) live.push(id);
+        }
+        return reply(res, 200, { instance: duelInstance, live, ended });
+      }
       if (login) {
         if (req.method !== 'POST') return fail(res, 405, 'Требуется POST.');
         let data;
