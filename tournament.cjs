@@ -78,6 +78,7 @@ function spectatorView(g) {
   const shot = shots.at(-1);
   const view = {
     pieces,
+    shadows: s.position?.shadows || null,
     purple: shot ? { count: shots.length, target: shot.target, choice: shot.choice, victims: shot.victims } : null,
     tower: s.tower,
     turn: game.turn(),

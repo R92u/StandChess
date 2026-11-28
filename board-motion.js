@@ -102,14 +102,15 @@
       clear();
       return;
     }
-    const from = reverse ? move.to : move.from;
-    const to = reverse ? move.from : move.to;
+    const landing = move.exit || move.to;
+    const from = reverse ? landing : move.from;
+    const to = reverse ? move.from : landing;
     const pending = flights.get(to);
     const pose =
       dragPose ||
       (pending?.preview && pending.from === from ? bounds(to) : bounds(from));
     clear();
-    slide(from, to, pose);
+    slide(move.exit && !reverse ? move.to : from, to, move.exit ? null : pose);
     if (/^O-O/.test(move.san)) {
       const short = !move.san.startsWith('O-O-O');
       const a = (short ? 'h' : 'a') + from[1],

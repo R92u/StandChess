@@ -20,6 +20,8 @@
     ).join('') +
     '</g>';
   const marks = {
+    todo: '<g class="clap-ring" fill="none" stroke="#ffcb77"><circle cx="50" cy="50" r="23" stroke-width="3"/><path d="m50 14 2 9m22 4-8 7m20 16-12 1m-6 22-7-8m-12 20 1-12m-26-5 9-7m-20-12 11 1m2-25 9 8"/></g>',
+    megumi: '<g class="shadow-ripple" stroke="#86bcdb"><ellipse cx="50" cy="56" rx="31" ry="13" fill="#11132a"/><ellipse cx="50" cy="55" rx="23" ry="8" fill="#1f2c46"/><path d="M32 56q12-10 33-3" fill="none" stroke="#bfdbe7"/></g>',
     dust: dial,
     detonate: dial + burst,
     sticky:
@@ -150,13 +152,32 @@
       board.classList.add('dust-rewind');
       layer.dataset.from = victim?.from || square;
     }
-    draw(layer, id, square, victim);
+    draw(layer, id, square.slice(0, 2), victim);
+    if ((id === 'todo' || id === 'megumi') && victim?.choice) {
+      const second = document.createElement('div');
+      second.className = 'calamity-extra';
+      second.setAttribute('aria-hidden', 'true');
+      layer.after(second);
+      draw(second, id, victim.choice.slice(0, 2));
+      if (id === 'todo' && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        for (const [from, to] of [[square, victim.choice], [victim.choice, square]]) {
+          const source = board.querySelector('[data-square="' + from.slice(0, 2) + '"]');
+          const dest = board.querySelector('[data-square="' + to.slice(0, 2) + '"] img');
+          if (!source || !dest) continue;
+          const echo = dest.cloneNode(false);
+          echo.className = 'clap-afterimage';
+          source.append(echo);
+          const fade = echo.animate([{ opacity: .7 }, { opacity: 0 }], { duration: 220 });
+          fade.onfinish = () => echo.remove();
+        }
+      }
+    }
     sync();
     timer = setTimeout(
       stop,
       matchMedia('(prefers-reduced-motion:reduce)').matches
         ? 400
-        : id === 'detonate'
+        : id === 'todo' ? 280 : id === 'megumi' ? 560 : id === 'detonate'
           ? 1850
           : id === 'shot'
             ? 1450

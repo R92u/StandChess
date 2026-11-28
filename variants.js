@@ -44,6 +44,8 @@
           'dust',
           'sticky',
           'gojo',
+          'todo',
+          'megumi',
         ].includes(id),
       );
     const royal = (p, c) =>
@@ -117,6 +119,16 @@
         p.full,
       ].join(' ');
     }
+    function shadowExit(p, color, entry) {
+      const pair = p.shadows?.[color];
+      if (!pair) return;
+      const exit = pair[0] === entry ? pair[1] : pair[1] === entry ? pair[0] : null;
+      if (exit && !p.units[exit]) return exit;
+    }
+    function backwards(p, m) {
+      const direction = m.color === 'w' ? 1 : -1;
+      return p.snared[m.color] && [m.to, m.exit || m.to].some(sq => (sq[1] - m.from[1]) * direction < 0);
+    }
     function pseudo(p, from, attacks = false) {
       const u = p.units[from],
         moves = [],
@@ -142,10 +154,12 @@
           captured: victim?.type,
           death: death || (victim ? to : null),
         };
+        const exit = !attacks && shadowExit(p, u.color, to);
+        if (exit) m.exit = exit;
         if (
           !attacks &&
           u.type === 'p' &&
-          to[1] === (u.color === 'w' ? '8' : '1')
+          (exit || to)[1] === (u.color === 'w' ? '8' : '1')
         )
           for (const promotion of 'qrbn') moves.push({ ...m, promotion });
         else moves.push(m);
@@ -395,15 +409,22 @@
       // A capture may destroy the moving piece through a Kiss link.
       if (n.units[m.from]) {
         slide(n, m.from, m.to);
-        if (m.promotion) n.units[m.to] = { ...u, type: m.promotion };
         if (m.rook) slide(n, m.rook, m.rookTo);
-        if (p.snared[c] && (m.to[1] - m.from[1]) * (c === 'w' ? 1 : -1) < 0)
-          remove(n, m.to);
+        if (m.exit) {
+          if (u.type === 'k' && check(n, c)) return null;
+          slide(n, m.to, m.exit);
+          n.shadows = { ...p.shadows };
+          delete n.shadows[c];
+          if (!Object.keys(n.shadows).length) delete n.shadows;
+        }
+        const landing = m.exit || m.to;
+        if (m.promotion) n.units[landing] = { ...u, type: m.promotion };
+        if (backwards(p, m)) remove(n, landing);
       }
       if (u.type === 'k')
         n.rights = n.rights.replace(c === 'w' ? /[KQ]/g : /[kq]/g, '');
-      n.ep = m.flags === 'b' ? step(m.from, 0, c === 'w' ? 1 : -1) : null;
-      n.half = u.type === 'p' || m.death || !n.units[m.to] ? 0 : p.half + 1;
+      n.ep = m.flags === 'b' && !m.exit ? step(m.from, 0, c === 'w' ? 1 : -1) : null;
+      n.half = u.type === 'p' || m.death || !n.units[m.exit || m.to] ? 0 : p.half + 1;
       finishTurn(n, c);
       settleInfinity(n);
       resolveWonder(n, c, true, victims);
@@ -416,14 +437,19 @@
         const u = p.units[sq];
         if (!u || u.color !== p.side || p.locked[p.side] === sq) continue;
         const candidates = pseudo(p, sq);
-        if (u.type === 'k') candidates.push(...castles(p, sq));
+        if (u.type === 'k') {
+          for (const castle of castles(p, sq)) {
+            const exit = shadowExit(p, u.color, castle.to);
+            if (exit && exit !== castle.rookTo) castle.exit = exit;
+            candidates.push(castle);
+          }
+        }
         for (const m of candidates) {
           if (!towerAllows(p, m.from, m.to) || (m.rook && !towerAllows(p, m.rook, m.rookTo))) continue;
+          if (m.exit && !towerAllows(p, m.from, m.exit)) continue;
           const n = simulate(p, m);
-          if (!validPosition(n, p.side)) continue;
-          m.shot =
-            !!p.snared[p.side] &&
-            (m.to[1] - m.from[1]) * (p.side === 'w' ? 1 : -1) < 0;
+          if (!n || !validPosition(n, p.side)) continue;
+          m.shot = !!backwards(p, m);
           found.push(m);
           if (first) return found;
         }
@@ -476,9 +502,56 @@
       );
       return first.concat(first.map((sq) => step(sq, offsetX, offsetY)));
     }
+    function canSwap(p, c, a, b) {
+      for (const [from, to] of [[a, b], [b, a]]) {
+        const u = p.units[from];
+        if (!u || u.color !== c || u.type === 'k' || frozenBySticky(p, u) ||
+            p.locked[c] === from || !towerAllows(p, from, to)) return false;
+        if (!phased(from) && phased(to) && p.units[cellOf(to)]) return false;
+      }
+      const dist = distance(a, b);
+      return dist > 0 && dist <= 3;
+    }
+    function swapUnits(n, a, b) {
+      const participants = [a, b];
+      for (const [i, key] of participants.entries()) {
+        slide(n, key, 'swap' + i, true);
+        dropRights(n, cellOf(key));
+      }
+      for (const [i, key] of participants.entries()) {
+        const dest = cellOf(participants[1 - i]);
+        const landing = phased(key) ? phaseKey(n, dest) : dest;
+        slide(n, 'swap' + i, landing, true);
+        const u = n.units[landing];
+        if (u.type === 'p' && dest[1] === (u.color === 'w' ? '8' : '1'))
+          n.units[landing] = { ...u, type: 'q', walk: undefined };
+      }
+    }
+    function shadowChoices(p, c, first = false) {
+      const empty = standard.filter(sq => !p.units[sq]);
+      const plain = { ...p, shadows: { ...p.shadows, [c]: null } };
+      const normal = new Set(legal(plain).map(m => m.to));
+      const list = [];
+      for (let i = 0; i < empty.length; i++) {
+        for (const b of empty.slice(i + 1)) {
+          const a = empty[i];
+          if (normal.size <= Number(normal.has(a)) + Number(normal.has(b))) {
+            const next = applyChoice(p, c, { target: a, choice: b });
+            if (!legal(next, null, true).length) continue;
+          }
+          list.push({ target: a, choice: b }, { target: b, choice: a });
+          if (first) return list;
+        }
+      }
+      return list;
+    }
     function options(p, c) {
       const id = p.stands[c],
         list = [];
+      if (id === 'todo') {
+        const own = Object.keys(p.units).filter(key => p.units[key].color === c);
+        return own.flatMap(target => own.filter(choice => canSwap(p, c, target, choice)).map(choice => ({ target, choice })));
+      }
       if (id === 'gojo') return gojoOptions(p, c);
       if (id === 'diamond')
         return p.fallen
@@ -527,6 +600,14 @@
       const n = branch(p),
         id = p.stands[c],
         u = n.units[target];
+      if (id === 'megumi') {
+        n.shadows = { ...p.shadows, [c]: [target, choice].sort() };
+        return n;
+      }
+      if (id === 'todo') {
+        swapUnits(n, target, choice);
+        return n;
+      }
       if (id === 'gojo') {
         n.gojo = { ...p.gojo, [c]: (p.gojo[c] + 1) % 3 };
         const [technique, dest] = choice.split(':');
@@ -642,6 +723,7 @@
         ...(p.wonder?.w || p.wonder?.b ? [p.wonder] : []),
         ...(p.gojo ? [p.gojo] : []),
         ...(p.towerCaptures ? [p.towerCaptures] : []),
+        ...(p.shadows ? [[p.shadows.w || null, p.shadows.b || null]] : []),
       ];
     }
     function validChoice(p, c, option, mana) {
@@ -650,6 +732,7 @@
       const next = applyChoice(p, c, option);
       if (!next || !validPosition(next, c)) return false;
       if (id === 'sticky' && p.techniqueRules !== 1) return !!legal(next, null, true).length;
+      if (id === 'todo') return !check(next, other(c)) && !!legal(next, null, true).length;
       if (id !== 'gojo') return true;
       if (option.choice === 'infinity') {
         if (legal(next, null, true).length) return true;
@@ -818,7 +901,7 @@
         if (!this.cache.has(c))
           this.cache.set(
             c,
-            options(this.p, c).filter((o) =>
+            this.p.stands[c] === 'megumi' ? shadowChoices(this.p, c) : options(this.p, c).filter((o) =>
               validChoice(this.p, c, o, this.state.mana[c]),
             ),
           );
@@ -920,9 +1003,9 @@
                   'diamond',
                   'kiss',
                   'sticky',
-                  'gojo',
+                  'gojo', 'todo', 'megumi',
                 ].includes(id) &&
-                this.choices(c).length));
+                (id === 'megumi' ? shadowChoices(p, c, true).length : this.choices(c).length)));
           let mergeEscape = false;
           if (this.canMerge(c)) {
             const n = this.mergedPosition(c);
@@ -969,10 +1052,10 @@
             'echoes',
             'sticky',
             'dust',
-            'gojo',
+            'gojo', 'todo', 'megumi',
           ].includes(id) &&
-          (id !== 'gojo' || selecting) &&
-          !this.choices(c).length
+          (!['gojo', 'megumi', 'todo'].includes(id) || selecting) &&
+          !(id === 'megumi' ? shadowChoices(this.p, c, true).length : this.choices(c).length)
         )
           return 'Нет доступной цели';
         return '';
@@ -1021,13 +1104,17 @@
           s.position.snared[other(c)] = true;
           event.detail = 'Ловушка на следующий ход';
         } else {
+          const shadow = id === 'megumi', swap = id === 'todo';
+          if (swap && (typeof target !== 'string' || typeof choice !== 'string' || !Object.hasOwn(p.units, target) || !Object.hasOwn(p.units, choice) || !canSwap(p, c, target, choice))) return false;
+          if (shadow && (!standard.includes(target) || !standard.includes(choice) ||
+              target === choice || p.units[target] || p.units[choice])) return false;
           const direct = id === 'gojo' && (archivedWidth || !this.cache.has(c));
-          const opt = (
+          const opt = shadow || swap ? { target, choice } : (
             direct ? gojoOptions(p, c, !!archivedWidth) : this.choices(c)
           ).find((o) => o.target === target && o.choice === choice);
           if (
-            !opt ||
-            (direct && !archivedWidth && !validChoice(p, c, opt, s.mana[c]))
+            !opt || (shadow && !legal(applyChoice(p, c, opt), null, true).length) ||
+            ((swap || direct) && !archivedWidth && !validChoice(p, c, opt, s.mana[c]))
           )
             return false;
           const victims = [];
@@ -1064,7 +1151,7 @@
                 type: p.units[target].walk || p.units[target].type,
               };
           }
-          if (id === 'sticky' && p.techniqueRules !== 1) event.keepsTurn = true;
+          if (id === 'todo' || id === 'megumi' || (id === 'sticky' && p.techniqueRules !== 1)) event.keepsTurn = true;
           if (s.position.side !== c)
             s.lastMove = {
               previous: p,
@@ -1094,6 +1181,7 @@
           c = p.side,
           victims = [],
           n = simulate(p, m, victims);
+        if (m.exit && n.shadows?.[c]) delete m.exit;
         addCalamity(m, victims);
         if (m.shot && p.units[from].walk) m.walk = p.units[from].walk;
         s.position = n;
@@ -1119,13 +1207,13 @@
                 (m.captured ? '×' : '–') +
                 to +
                 (promotion ? '=' + promotion.toUpperCase() : '');
-        m.san = san + (check(s.position, other(c)) ? '+' : '');
+        m.san = san + (m.exit ? ' ⇢ ' + m.exit : '') + (check(s.position, other(c)) ? '+' : '');
         s.lastMove = {
           previous: p,
           before: fen(p),
           color: c,
           from,
-          to,
+          to: m.exit || to,
           san: m.san,
           event: s.events.length,
           manaEarned,

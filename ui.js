@@ -66,6 +66,7 @@
     diamond: new Audio('assets/audio/diamond.mp3'),
   };
   const extraStands = [
+    'todo', 'megumi',
     'enigma',
     'gold',
     'kiss',
@@ -522,9 +523,10 @@
           ? game
               .choices(targeting)
               .filter((o) => o.target === targetOrigin)
-              .map((o) => o.choice)
+              .map((o) => cellOf(o.choice))
           : game.targets(targeting).map(cellOf)
       : [];
+    const shadows = game.state.position?.shadows;
     const tower = game.state.tower;
     const purpleCells = purpleEnd
       ? StandGame.purpleBand(targetOrigin, purpleEnd)
@@ -557,7 +559,7 @@
       !inCheck &&
       !verdict.startsWith('Мат') &&
       !game.state.position?.links.length &&
-      !game.state.position?.gojo;
+      !game.state.position?.gojo && !shadows;
     let index = 0;
     for (const rank of ranks)
       for (const file of files) {
@@ -607,6 +609,11 @@
         cell.dataset.square = square;
         cell.className = 'sq';
         if (file === 'i') cell.classList.add('room-square');
+        for (const [side, pair] of Object.entries(shadows || {})) {
+          if (!pair.includes(square)) continue;
+          cell.classList.add('shadow-' + side);
+          cell.append(node('span', 'shadow-mark shadow-' + side, ''));
+        }
         if (square === cellOf(targetOrigin)) cell.classList.add('selected');
         if (purpleCells.includes(square)) cell.classList.add('purple-area');
         if (candidates.some((m) => m.to === square && m.shot))
@@ -695,6 +702,9 @@
           (square === tower ? ', башня Super Fly' : '') +
           (cell.classList.contains('tower-captive') ? ', удерживается башней' : '') +
           (square === lastInZone ? ', последняя фигура в зоне башни' : '') +
+          (cell.classList.contains('shadow-w') ? ', тень белых' : '') +
+          (cell.classList.contains('shadow-b') ? ', тень чёрных' : '') +
+          (target?.exit ? ', переход на ' + target.exit : '') +
           (abilityTarget ? ', цель стенда' : '');
         cell.setAttribute('aria-label', label);
         cell.setAttribute('aria-pressed', String(square === cellOf(selected)));
@@ -1153,7 +1163,7 @@
     let worker = null;
     try {
       if (location.protocol !== 'file:' && typeof Worker !== 'undefined')
-        worker = new Worker('analysis-worker.js?v=7');
+        worker = new Worker('analysis-worker.js?v=8');
       async function analyse(before, after, event) {
         if (worker) {
           try {
@@ -1323,6 +1333,8 @@
               : targetOrigin
                 ? 'Выберите подсвеченную клетку назначения.'
                 : techniqueNames[gojoMode] + ' · выберите фигуру.',
+        todo: targetOrigin ? 'Выберите вторую свою фигуру для обмена.' : 'Выберите первую свою фигуру для Буги-вуги.',
+        megumi: targetOrigin ? 'Выберите вторую пустую клетку. Переход работает в обе стороны.' : 'Выберите пустую клетку для первой тени.',
         echoes: 'Выберите фигуру соперника, которую прижмёт Echoes.',
         diamond: 'Выберите стартовую клетку для восстановления.',
         gold: 'Выберите свою пешку.',
@@ -1418,6 +1430,10 @@
         (online.id &&
           (online.side !== side || online.busy || !online.connected)) ||
         !game.canMerge?.(side);
+      if (id === 'megumi') {
+        const pair = s.position.shadows?.[side];
+        card.querySelector('.power-name').textContent = pair ? 'Тени · ' + pair.join(' ↔ ') : stand.power;
+      }
       const privateMana = id === 'dust' && side !== (online.side || color);
       meter.hidden = passive || privateMana;
       const powerButton = $('power-' + side);
@@ -1498,6 +1514,7 @@
         type: move.walk || move.piece,
         color: move.color,
       });
+    else if (move.exit) playStand('megumi', to, { choice: move.exit });
     else if (to[0] === 'i') playStand('house', to);
     if (wasFrozen && (!game.state.freeze || game.result()))
       window.StandEffects.play('resume', sound);
@@ -1585,12 +1602,9 @@
         return;
       }
       if (targetOrigin) {
-        if (
-          game
-            .choices(targeting)
-            .some((o) => o.target === targetOrigin && o.choice === square)
-        )
-          useStand(targeting, targetOrigin, square);
+        const options = game.choices(targeting).filter(o => o.target === targetOrigin && cellOf(o.choice) === square);
+        const keys = options.map(o => o.choice);
+        if (keys.length) chooseUnit(keys, key => useStand(targeting, targetOrigin, key));
         return;
       }
       if (!unitKey && game.p?.gojo) {
@@ -1602,7 +1616,7 @@
       }
       square = unitKey || square;
       if (!game.targets(targeting).includes(square)) return;
-      if (id === 'kiss') {
+      if (['kiss', 'todo', 'megumi'].includes(id)) {
         targetOrigin = square;
         render();
         return;
@@ -2017,7 +2031,7 @@
     playStand(
       id,
       effectSquare(id, color, target, choice),
-      id === 'gojo' ? game.state.events.at(-1) : undefined,
+      ['gojo', 'todo', 'megumi'].includes(id) ? event : undefined,
     );
   }
   for (const color of ['w', 'b']) {
@@ -2088,6 +2102,7 @@
         [
           'diamond',
           'echoes',
+          'todo', 'megumi',
           'kiss',
           'gold',
           'heaven',
@@ -2347,7 +2362,7 @@
                     : event.color,
               }
             : null;
-          if (effect === 'gojo') expected = event;
+          if (['gojo', 'todo', 'megumi'].includes(effect)) expected = event;
           frozen = effect === 'world' ? 2 : 0;
         } else if (event.kind === 'merge') {
           effect = 'kiss';
@@ -2358,6 +2373,8 @@
             effect = 'shot';
             target = event.to;
             expected = { color: event.color, type: event.walk || event.piece };
+          } else if (event.exit) {
+            effect = 'megumi'; target = event.to; expected = { choice: event.exit };
           } else if (event.to?.[0] === 'i') {
             effect = 'house';
             target = event.to;

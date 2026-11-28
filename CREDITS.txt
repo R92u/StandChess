@@ -78,6 +78,8 @@ Project Nayuki, QR Code generator library (MIT).
 https://www.nayuki.io/page/qr-code-generator-library
 Текст лицензии в vendor/qrcodegen.js.
 
+Аой Тодо и Мэгуми Фусигуро — персонажи «Магической битвы». Иллюстрации созданы с помощью ImageGen для StandChess. Хлопок и звук перехода созданы для игры.
+
 Шрифты
 Inter — Rasmus Andersson. Barlow Condensed — Jeremy Tribby.
 SIL Open Font License 1.1. Тексты лицензий в assets/fonts.

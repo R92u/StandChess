@@ -251,6 +251,8 @@
             continue;
           }
           cell.className = (i + rank) % 2 ? 'dark' : 'light';
+          for (const [side, pair] of Object.entries(board.shadows || {}))
+            if (pair.includes(square)) cell.append(el('span', '', 'shadow-mark shadow-' + side));
           if (board.captives?.includes(square)) cell.append(el('span','','tower-captive-mark'));
           if (board.last.includes(square)) cell.classList.add('last');
           if (Object.values(board.locked || {}).includes(square))

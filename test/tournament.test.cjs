@@ -403,6 +403,33 @@ test('a tournament restores legacy Gojo turns and switches technique rules at th
   assert.deepEqual(restored.state.position, after.state.position);
 });
 
+test('Todo and Megumi keep their tournament clock and spectators see the one-use shadows', async () => {
+  const { cup, db } = await setup(2);
+  await cup.handle('start', null, player(0));
+  const match = (await view(cup)).rounds[0][0], id = match.id + '-1';
+  const white = user(match.players[0]), black = user(match.players[1]);
+  await cup.handle('enter', id, white);
+  await choose(cup, id, white, black, await cup.handle('enter', id, black), 'todo', 'megumi');
+  const record = await db.read(id), seeded = structuredClone(record.value);
+  seeded.initial.mana = { w: 100, b: 100 };
+  await db.save([[record, seeded]]);
+  let frame = await cup.handle('poll', id, white);
+  async function act(player, action) {
+    frame = await cup.handle('action', id, player, { ...action, version: frame.version });
+  }
+  await act(white, { type: 'ability', target: 'b1', choice: 'c1' });
+  assert.equal(frame.clock.running, 'w');
+  await act(white, { type: 'move', from: 'e2', to: 'e3' });
+  await act(black, { type: 'ability', target: 'e5', choice: 'h3' });
+  assert.equal(frame.clock.running, 'b');
+  assert.deepEqual((await cup.handle('watch', id, null)).board.shadows.b, ['e5', 'h3']);
+  await act(black, { type: 'move', from: 'e7', to: 'e5' });
+  const seen = (await cup.handle('watch', id, null)).board;
+  assert.equal(seen.shadows, null);
+  assert.ok(seen.pieces.some(u => u.square === 'h3' && u.color === 'b'));
+  assert.equal(frame.clock.running, 'w');
+});
+
 test('the live broadcast delivers Purple victims even after another move', async () => {
   const { cup, db } = await setup(2);
   await cup.handle('start', null, player(0));

@@ -1,9 +1,9 @@
 'use strict';
 importScripts(
   'vendor/chess.min.js',
-  'variants.js?v=7',
-  'engine.js?v=7',
-  'analysis.js?v=7',
+  'variants.js?v=8',
+  'engine.js?v=8',
+  'analysis.js?v=8',
 );
 onmessage = ({ data }) => {
   try {

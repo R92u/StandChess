@@ -129,11 +129,13 @@
           enigma: 0.65,
           echoes: 0.85,
           sticky: 1.1,
+          todo: 1.25,
+          megumi: 1.1,
           gojo: p?.gojo?.[c] === 2 ? 2.8 : 1.15,
         }[id] || 0;
       score +=
         sign(c) *
-        (reserve * charge ** 2 +
+        (reserve * charge ** 2 + (p?.shadows?.[c] ? 0.65 : 0) +
           (p?.wonder?.[c] || 0) * 0.27 +
           (id === 'wonder' ? charge ** 2 * 0.9 : 0) -
           (p?.snared?.[c] ? 0.5 : 0));
@@ -170,14 +172,27 @@
       archivedPurple ? a.width || 5 : 0,
     );
   }
-  function actions(g) {
+  function actions(g, played) {
     const c = g.turn(),
       id = g.state.stands[c];
     const moves = g.moves().map((m) => ({ ...m, kind: 'move' }));
     if (g.canMerge?.(c)) moves.push({ kind: 'merge', color: c });
     if (id === 'dust' || g.abilityBlock(c)) return moves;
-    const choices =
+    let choices =
       g.choices?.(c) || g.targets(c).map((target) => ({ target }));
+    if (id === 'megumi' || id === 'todo') {
+      choices = choices.filter(o => o.target < o.choice);
+      if (id === 'megumi') {
+        const reachable = new Set(moves.filter(m => m.kind === 'move').map(m => m.to));
+        const enemyKing = Object.keys(g.p.units).find(sq => g.p.units[sq].type === 'k' && g.p.units[sq].color !== c);
+        const distance = (a, b) => Math.max(Math.abs(a.charCodeAt(0) - b.charCodeAt(0)), Math.abs(a[1] - b[1]));
+        const rank = (a, b) => reachable.has(a) ? 10 + distance(a, b) - distance(b, enemyKing) : 0;
+        choices = choices.map(o => ({ o, score: Math.max(rank(o.target, o.choice), rank(o.choice, o.target)) }))
+          .sort((a, b) => b.score - a.score).slice(0, 12).map(({ o }) => o);
+      }
+      if (played?.kind === 'ability' && !choices.some(o => o.target === played.target && o.choice === played.choice))
+        choices.push({ target: played.target, choice: played.choice });
+    }
     for (const opt of choices.length ? choices : [{}])
       moves.push({ kind: 'ability', color: c, ...opt });
     return moves;
@@ -219,7 +234,7 @@
       return (
         a.from.slice(0, 2) +
         '–' +
-        a.to +
+        a.to + (a.exit ? ' ⇢ ' + a.exit : '') +
         (promotion(a) ? '=' + promotion(a).toUpperCase() : '')
       );
     if (a.kind === 'merge') return 'Снять наклейку';
@@ -243,9 +258,9 @@
       (a.choice ? ' → ' + (pieceNames[a.choice] || a.choice) : '')
     );
   }
-  function successors(g) {
+  function successors(g, played) {
     const seed = publicSnapshot(g.state);
-    return actions(g)
+    return actions(g, played)
       .map((a) => {
         const next = restoreForAnalysis(seed);
         if (!apply(next, a)) return null;
@@ -310,7 +325,7 @@
       );
       return classify(played, loss, 'Сохранить копию');
     }
-    const ranked = successors(g).sort(
+    const ranked = successors(g, event).sort(
       (a, b) => direction * (b.score - a.score),
     );
     const actual = ranked.find((r) => id(r.a) === id(event));
@@ -324,7 +339,7 @@
       const replies = successors(line.next);
       if (replies.length) {
         const offered =
-          line.a.kind === 'move' && line.next.chess.get(line.a.to);
+          line.a.kind === 'move' && line.next.chess.get(line.a.exit || line.a.to);
         const captured =
           line.a.kind === 'move' &&
           line.a.captured &&
@@ -335,7 +350,7 @@
           !promotion(line.a) &&
           line.next.turn() !== actor &&
           !line.next.state.position?.links?.some(
-            (link) => link.clone === line.a.to,
+            (link) => link.clone === (line.a.exit || line.a.to),
           ) &&
           values[offered.walk || offered.type] -
             (values[captured?.walk || captured?.type] || 0) >=
@@ -345,7 +360,7 @@
             (r) =>
               r.a.kind === 'move' &&
               r.a.captured &&
-              (r.a.death || r.a.to) === line.a.to,
+              (r.a.death || r.a.to) === (line.a.exit || line.a.to),
           );
           if (takes.length && takes.every((r) => matingReply(r.next, actor))) {
             for (const r of takes) r.score = 32 * direction;
