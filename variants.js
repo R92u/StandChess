@@ -46,6 +46,7 @@
           'gojo',
           'todo',
           'megumi',
+          'tohth',
         ].includes(id),
       );
     const royal = (p, c) =>
@@ -331,6 +332,11 @@
       remove(p, l.clone);
     }
     function finishTurn(p, c, newLink = false, freshZip) {
+      if (p.prophecy?.[c]) {
+        p.prophecy = { ...p.prophecy, [c]: p.prophecy[c] - 1 };
+        if (!p.prophecy[c]) delete p.prophecy[c];
+        if (!Object.keys(p.prophecy).length) delete p.prophecy;
+      }
       p.locked[c] = null;
       p.snared[c] = false;
       tickTower(p,c);
@@ -449,6 +455,7 @@
           if (m.exit && !towerAllows(p, m.from, m.exit)) continue;
           const n = simulate(p, m);
           if (!n || !validPosition(n, p.side)) continue;
+          if (p.shadowRules === 2 && m.exit && !n.shadows?.[p.side] && check(n, other(p.side))) continue;
           m.shot = !!backwards(p, m);
           found.push(m);
           if (first) return found;
@@ -527,8 +534,13 @@
           n.units[landing] = { ...u, type: 'q', walk: undefined };
       }
     }
+    function shadowSquares(p, c) {
+      const king = royal(p, c);
+      return standard.filter(sq => !p.units[sq] && (p.shadowRules !== 2 || distance(king, sq) > 4));
+    }
     function shadowChoices(p, c, first = false) {
-      const empty = standard.filter(sq => !p.units[sq]);
+      const empty = shadowSquares(p, c);
+      if (empty.length < 2) return [];
       const plain = { ...p, shadows: { ...p.shadows, [c]: null } };
       const normal = new Set(legal(plain).map(m => m.to));
       const list = [];
@@ -724,6 +736,7 @@
         ...(p.gojo ? [p.gojo] : []),
         ...(p.towerCaptures ? [p.towerCaptures] : []),
         ...(p.shadows ? [[p.shadows.w || null, p.shadows.b || null]] : []),
+        ...(p.prophecy ? [[p.prophecy.w || 0, p.prophecy.b || 0]] : []),
       ];
     }
     function validChoice(p, c, option, mana) {
@@ -762,6 +775,7 @@
         towerRadius,
         stickyRules = 2,
         techniqueRules = 2,
+        shadowRules = 2,
       ) {
         const base = new Base(
           fenText,
@@ -795,6 +809,10 @@
         if (Object.values(s.stands).some(id => id === 'gojo' || id === 'sticky')) {
           p.techniqueRules = techniqueRules;
           if (techniqueRules === 2) s.techniqueRulesFrom = 0;
+        }
+        if (Object.values(s.stands).includes('megumi') && shadowRules === 2) {
+          p.shadowRules = 2;
+          s.shadowRulesFrom = 0;
         }
         if (Object.values(s.stands).includes('gojo')) p.gojo = { w: 0, b: 0 };
         for (const sq of standard) {
@@ -840,6 +858,7 @@
         if (g.state.lastMove?.previous)
           g.state.lastMove.previous.towerRadius = g.state.towerRadius;
         g.attach();
+        if (!historical) g.useCurrentShadowRules();
         if (Object.values(g.p.stands).some(id => id === 'gojo' || id === 'sticky')) {
           g.p.techniqueRules ??= 1;
           if (!historical) g.useCurrentTechniques();
@@ -849,6 +868,13 @@
           g.useCurrentStickyRules();
         }
         return g;
+      }
+      useCurrentShadowRules() {
+        if (this.p.shadowRules === 2 || !Object.values(this.p.stands).includes('megumi')) return;
+        this.state.shadowRulesFrom = this.state.events.length;
+        this.p.shadowRules = 2;
+        if (this.state.lastMove?.previous) this.state.lastMove.previous.shadowRules = 2;
+        this.cache.clear();
       }
       useCurrentTechniques() {
         if (this.p.techniqueRules !== 1) return;
@@ -1039,6 +1065,7 @@
         if (id === 'house') return 'Пассивный стенд';
         if (this.result()) return 'Партия завершена';
         if (s.freeze) return 'Время остановлено';
+        if (id === 'tohth' && this.p.prophecy?.[c]) return 'Книга открыта · ' + this.p.prophecy[c] + '/5';
         if (s.mana[c] < price(this.p, c))
           return 'Нужно ' + price(this.p, c) + ' маны';
         if (this.turn() !== c) return 'В свой ход';
@@ -1095,6 +1122,11 @@
           s.position = branch(p);
           markTower(s.position,c,this.towerOccupants());
           event.detail = 'Захват на три хода соперника';
+        } else if (id === 'tohth') {
+          s.position = branch(p);
+          s.position.prophecy = { ...p.prophecy, [c]: 5 };
+          event.keepsTurn = true;
+          event.detail = 'Предсказания на пять своих ходов';
         } else if (id === 'wonder') {
           s.position = branch(p);
           s.position.wonder[c] = 3;
@@ -1106,8 +1138,10 @@
         } else {
           const shadow = id === 'megumi', swap = id === 'todo';
           if (swap && (typeof target !== 'string' || typeof choice !== 'string' || !Object.hasOwn(p.units, target) || !Object.hasOwn(p.units, choice) || !canSwap(p, c, target, choice))) return false;
-          if (shadow && (!standard.includes(target) || !standard.includes(choice) ||
-              target === choice || p.units[target] || p.units[choice])) return false;
+          if (shadow) {
+            const squares = shadowSquares(p, c);
+            if (target === choice || !squares.includes(target) || !squares.includes(choice)) return false;
+          }
           const direct = id === 'gojo' && (archivedWidth || !this.cache.has(c));
           const opt = shadow || swap ? { target, choice } : (
             direct ? gojoOptions(p, c, !!archivedWidth) : this.choices(c)
@@ -1244,7 +1278,7 @@
     }
     class Match extends Base {
       static purpleBand = purpleBand;
-      constructor(fen, mana, stands, tower, towerRadius, stickyRules, techniqueRules) {
+      constructor(fen, mana, stands, tower, towerRadius, stickyRules, techniqueRules, shadowRules) {
         if (advanced(stands))
           return new ExtendedGame(
             fen,
@@ -1254,6 +1288,7 @@
             towerRadius,
             stickyRules,
             techniqueRules,
+            shadowRules,
           );
         super(fen, mana, stands, tower, towerRadius);
       }

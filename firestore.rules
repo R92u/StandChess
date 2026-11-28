@@ -16,7 +16,7 @@ service cloud.firestore {
     }
     function participant(d) { return signed() && (uid() == d.from || uid() == d.to); }
     function initial(d) { return signed() && uid() == d.from && d.from != d.to && exists(profile(d.from)) && exists(profile(d.to)); }
-    function stand(s) { return s in ['crimson','world','echoes','diamond','superfly','enigma','gold','kiss','heaven','house','wonder','dust','sticky','gojo','todo','megumi']; }
+    function stand(s) { return s in ['crimson','world','echoes','diamond','superfly','enigma','gold','kiss','heaven','house','wonder','dust','sticky','gojo','todo','megumi','tohth']; }
     match /profiles/{id} {
       allow get: if signed();
       allow create: if signed() && uid() == id && request.resource.data.keys().hasOnly(['nick','key'])

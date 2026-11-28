@@ -151,12 +151,16 @@ function board(g) {
   };
   rememberDustPosition(room);
   for (const [index, row] of g.actions.entries()) {
+    if (index === g.shadowRulesFrom) game.useCurrentShadowRules?.();
     if (index === g.techniqueRulesFrom) game.useCurrentTechniques?.();
     if (!playAction(room, row.side, row.action))
       throw fail(503, 'Не удалось восстановить турнирную партию.');
     if (row.calamity) game.state.events.at(-1).calamity = row.calamity;
   }
-  if (!g.ended) game.useCurrentTechniques?.();
+  if (!g.ended) {
+    game.useCurrentTechniques?.();
+    game.useCurrentShadowRules?.();
+  }
   if (g.ended) room.version++;
   materialized.set(g, room);
   return room;
@@ -401,6 +405,7 @@ class Tournament {
             ...g,
             left: clockView(g, now).left,
             techniqueRulesFrom: room.game.state.techniqueRulesFrom,
+            shadowRulesFrom: room.game.state.shadowRulesFrom,
             actions: [
               ...g.actions,
               {

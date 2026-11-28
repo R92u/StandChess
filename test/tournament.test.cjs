@@ -419,11 +419,16 @@ test('Todo and Megumi keep their tournament clock and spectators see the one-use
   }
   await act(white, { type: 'ability', target: 'b1', choice: 'c1' });
   assert.equal(frame.clock.running, 'w');
-  await act(white, { type: 'move', from: 'e2', to: 'e3' });
-  await act(black, { type: 'ability', target: 'e5', choice: 'h3' });
-  assert.equal(frame.clock.running, 'b');
-  assert.deepEqual((await cup.handle('watch', id, null)).board.shadows.b, ['e5', 'h3']);
+  await act(white, { type: 'move', from: 'a2', to: 'a3' });
+  await assert.rejects(act(black, { type: 'ability', target: 'e4', choice: 'h3' }), { status: 422 });
   await act(black, { type: 'move', from: 'e7', to: 'e5' });
+  await act(white, { type: 'move', from: 'h2', to: 'h4' });
+  await act(black, { type: 'move', from: 'e5', to: 'e4' });
+  await act(white, { type: 'move', from: 'h4', to: 'h5' });
+  await act(black, { type: 'ability', target: 'e3', choice: 'h3' });
+  assert.equal(frame.clock.running, 'b');
+  assert.deepEqual((await cup.handle('watch', id, null)).board.shadows.b, ['e3', 'h3']);
+  await act(black, { type: 'move', from: 'e4', to: 'e3' });
   const seen = (await cup.handle('watch', id, null)).board;
   assert.equal(seen.shadows, null);
   assert.ok(seen.pieces.some(u => u.square === 'h3' && u.color === 'b'));

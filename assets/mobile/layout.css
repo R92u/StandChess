@@ -170,7 +170,7 @@ main,
 .stand-card:is(.todo, .megumi) .art-scene img {
   top: 0; right: 0; width: 52%; height: 100%; object-fit: cover; object-position: 60% center;
 }
-.stand-card.megumi .art-scene img { object-position: 27% center; }
+.stand-card.megumi .art-scene img { object-position: 58% center; }
 .technique-cut {
   position: absolute; inset: 0; z-index: 4; overflow: hidden; pointer-events: none;
 }

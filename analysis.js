@@ -129,6 +129,7 @@
           enigma: 0.65,
           echoes: 0.85,
           sticky: 1.1,
+          tohth: 0.65,
           todo: 1.25,
           megumi: 1.1,
           gojo: p?.gojo?.[c] === 2 ? 2.8 : 1.15,
@@ -136,6 +137,7 @@
       score +=
         sign(c) *
         (reserve * charge ** 2 + (p?.shadows?.[c] ? 0.65 : 0) +
+          (p?.prophecy?.[c] || 0) * 0.13 +
           (p?.wonder?.[c] || 0) * 0.27 +
           (id === 'wonder' ? charge ** 2 * 0.9 : 0) -
           (p?.snared?.[c] ? 0.5 : 0));
@@ -310,6 +312,72 @@
       );
     });
   }
+  function possibleSacrifice(g, line, actor) {
+    const offered =
+      line.a.kind === 'move' && line.next.chess.get(line.a.exit || line.a.to);
+    const captured =
+      line.a.kind === 'move' &&
+      line.a.captured &&
+      g.chess.get(line.a.death || line.a.to);
+    return offered?.color === actor &&
+      offered.type !== 'k' &&
+      !promotion(line.a) &&
+      line.next.turn() !== actor &&
+      !line.next.state.position?.links?.some(
+        (link) => link.clone === (line.a.exit || line.a.to),
+      ) &&
+      values[offered.walk || offered.type] -
+        (values[captured?.walk || captured?.type] || 0) >=
+        1.7;
+  }
+  function examineReplies(g, line, actor) {
+    if (line.next.result()) return;
+    const replies = successors(line.next), direction = sign(actor);
+    if (replies.length) {
+      if (possibleSacrifice(g, line, actor)) {
+        const takes = replies.filter(
+          (r) =>
+            r.a.kind === 'move' &&
+            r.a.captured &&
+            (r.a.death || r.a.to) === (line.a.exit || line.a.to),
+        );
+        if (takes.length && takes.every((r) => matingReply(r.next, actor))) {
+          for (const r of takes) r.score = 32 * direction;
+          line.soundSacrifice = true;
+        }
+      }
+      const mover = sign(line.next.turn());
+      line.score = mover * Math.max(...replies.map((r) => mover * r.score));
+    }
+  }
+  function forecast(state) {
+    const seed = publicSnapshot(state), game = restoreForAnalysis(seed);
+    const actor = game.turn(), direction = sign(actor);
+    if (!state.position?.prophecy?.[actor] || state.verdict || game.result()) return [];
+    const permitted = state.legalMoves && new Set(state.legalMoves.map(m => id({ ...m, kind: 'move' })));
+    const ranked = [];
+    for (const move of game.moves()) {
+      const a = { ...move, kind: 'move' };
+      if (permitted && !permitted.has(id(a))) continue;
+      const next = restoreForAnalysis(seed);
+      if (apply(next, a)) ranked.push({ a, next, score: balance(next) });
+    }
+    ranked.sort((a, b) => direction * (b.score - a.score));
+    const finalists = ranked.filter((line, i) => i < 6 || (possibleSacrifice(game, line, actor) &&
+      line.next.moves().some(m => m.captured && (m.death || m.to) === line.a.to)));
+    for (const line of finalists) examineReplies(game, line, actor);
+    finalists.sort((a, b) => direction * (b.score - a.score) || Number(!!b.soundSacrifice) - Number(!!a.soundSacrifice));
+    const result = [];
+    for (const line of finalists) {
+      const { from, to, promotion } = line.a;
+      const loss = Math.max(0, direction * (share(finalists[0].score) - share(line.score)));
+      const brilliant = !!line.soundSacrifice && loss < .01 && direction * line.score >= 0;
+      result.push({ from, to, promotion, name: name(line.a, state.stands), brilliant,
+        quality: loss > 0 ? Math.min(99, classify('', loss, '').accuracy) : 100 });
+      if (result.length === 3) break;
+    }
+    return result;
+  }
   function grade(before, after, event) {
     const actor = event.color,
       direction = sign(actor);
@@ -334,43 +402,7 @@
     const power = ranked.find((r) => r.a.kind !== 'move');
     if (power && !finalists.includes(power)) finalists.push(power);
     if (!finalists.includes(actual)) finalists.push(actual);
-    for (const line of finalists) {
-      if (line.next.result()) continue;
-      const replies = successors(line.next);
-      if (replies.length) {
-        const offered =
-          line.a.kind === 'move' && line.next.chess.get(line.a.exit || line.a.to);
-        const captured =
-          line.a.kind === 'move' &&
-          line.a.captured &&
-          g.chess.get(line.a.death || line.a.to);
-        if (
-          offered?.color === actor &&
-          offered.type !== 'k' &&
-          !promotion(line.a) &&
-          line.next.turn() !== actor &&
-          !line.next.state.position?.links?.some(
-            (link) => link.clone === (line.a.exit || line.a.to),
-          ) &&
-          values[offered.walk || offered.type] -
-            (values[captured?.walk || captured?.type] || 0) >=
-            1.7
-        ) {
-          const takes = replies.filter(
-            (r) =>
-              r.a.kind === 'move' &&
-              r.a.captured &&
-              (r.a.death || r.a.to) === (line.a.exit || line.a.to),
-          );
-          if (takes.length && takes.every((r) => matingReply(r.next, actor))) {
-            for (const r of takes) r.score = 32 * direction;
-            line.soundSacrifice = true;
-          }
-        }
-        const mover = sign(line.next.turn());
-        line.score = mover * Math.max(...replies.map((r) => mover * r.score));
-      }
-    }
+    for (const line of finalists) examineReplies(g, line, actor);
     finalists.sort((a, b) => direction * (b.score - a.score));
     const best = finalists[0];
     const loss = Math.max(
@@ -420,7 +452,7 @@
                   : 'Зевок',
     };
   }
-  const api = { balance, label, share, grade, apply };
+  const api = { balance, label, share, grade, apply, forecast };
   if (typeof module !== 'undefined') module.exports = api;
   root.StandAnalysis = api;
 })(globalThis);

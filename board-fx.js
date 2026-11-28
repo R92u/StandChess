@@ -20,6 +20,7 @@
     ).join('') +
     '</g>';
   const marks = {
+    tohth: '<g class="tohth-pages"><path d="M10 29q20-9 40 4 20-13 40-4v45q-20-8-40 4-20-12-40-4z" fill="#ffe5aa" stroke="#412339"/><path d="M50 33v45m-33-38q13-4 24 2m18 0q13-6 23-3m-62 14 17 1m27-2 13-2" fill="none" stroke="#965256"/></g>',
     todo: '<g class="clap-ring" fill="none" stroke="#ffcb77"><circle cx="50" cy="50" r="23" stroke-width="3"/><path d="m50 14 2 9m22 4-8 7m20 16-12 1m-6 22-7-8m-12 20 1-12m-26-5 9-7m-20-12 11 1m2-25 9 8"/></g>',
     megumi: '<g class="shadow-ripple" stroke="#86bcdb"><ellipse cx="50" cy="56" rx="31" ry="13" fill="#11132a"/><ellipse cx="50" cy="55" rx="23" ry="8" fill="#1f2c46"/><path d="M32 56q12-10 33-3" fill="none" stroke="#bfdbe7"/></g>',
     dust: dial,

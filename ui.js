@@ -3,6 +3,7 @@
   const { StandGame, MAX_MANA, STANDS, inTower } = window.StandChess;
   const $ = (id) => document.getElementById(id);
   const icons = {
+    book: '<path d="M12 5C9 3 6 3 2 4v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1zm0 0v15"/>',
     trophy:
       '<path d="M7 3h10v5a5 5 0 0 1-10 0zM7 5H3v2c0 3 2 4 5 4m9-6h4v2c0 3-2 4-5 4M12 13v5m-5 3h10l-1-3H8z"/>',
     home: '<path d="m3 10 9-7 9 7v11h-6v-7H9v7H3z"/>',
@@ -66,7 +67,7 @@
     diamond: new Audio('assets/audio/diamond.mp3'),
   };
   const extraStands = [
-    'todo', 'megumi',
+    'todo', 'megumi', 'tohth',
     'enigma',
     'gold',
     'kiss',
@@ -192,6 +193,7 @@
       s.towerRadius,
       s.stickyRulesFrom > 0 ? 1 : 2,
       s.techniqueRulesFrom > 0 ? 1 : 2,
+      s.shadowRulesFrom === 0 ? 2 : 1,
     );
   }
   const visibleEvents = (g) =>
@@ -254,6 +256,7 @@
           replay.state.events.length === game.state.stickyRulesFrom
         )
           replay.useCurrentStickyRules();
+        if (replay.state.events.length === game.state.shadowRulesFrom) replay.useCurrentShadowRules?.();
         if (replay.state.events.length === game.state.techniqueRulesFrom) replay.useCurrentTechniques?.();
         const ok = StandAnalysis.apply(replay, e);
         if (!ok) {
@@ -824,6 +827,10 @@
     finishMarks(game, files, ranks, verdict);
     window.PieceEffects.sync();
     window.BoardStandFX.sync();
+    const reader = game.turn();
+    const canRead = !review && !verdict && game.state.position?.prophecy?.[reader] &&
+      (!online.id || (online.ready && online.connected && online.side === reader));
+    window.TohthBook.sync(canRead ? game : null, flipped);
     if (hadFocus) {
       const focus = board.querySelector('[tabindex="0"]');
       if (focus !== document.activeElement)
@@ -1166,7 +1173,7 @@
     let worker = null;
     try {
       if (location.protocol !== 'file:' && typeof Worker !== 'undefined')
-        worker = new Worker('analysis-worker.js?v=8');
+        worker = new Worker('analysis-worker.js?v=10');
       async function analyse(before, after, event) {
         if (worker) {
           try {
@@ -1200,6 +1207,7 @@
           position.state.events.length === live.state.stickyRulesFrom
         )
           position.useCurrentStickyRules();
+        if (position.state.events.length === live.state.shadowRulesFrom) position.useCurrentShadowRules?.();
         if (position.state.events.length === live.state.techniqueRulesFrom) position.useCurrentTechniques?.();
         const before = position.snapshot();
         if (remote) position = await frame(index + 1);
@@ -1337,7 +1345,7 @@
                 ? 'Выберите подсвеченную клетку назначения.'
                 : techniqueNames[gojoMode] + ' · выберите фигуру.',
         todo: targetOrigin ? 'Выберите вторую свою фигуру для обмена.' : 'Выберите первую свою фигуру для Буги-вуги.',
-        megumi: targetOrigin ? 'Выберите вторую пустую клетку. Переход работает в обе стороны.' : 'Выберите пустую клетку для первой тени.',
+        megumi: (targetOrigin ? 'Вторая тень' : 'Первая тень') + ' · выберите пустую клетку в пяти или более клетках от своего короля.',
         echoes: 'Выберите фигуру соперника, которую прижмёт Echoes.',
         diamond: 'Выберите стартовую клетку для восстановления.',
         gold: 'Выберите свою пешку.',
@@ -1478,6 +1486,13 @@
       btn.replaceChildren(node('i', '', ''), document.createTextNode(action));
       btn.firstChild.innerHTML = icon(blocked ? 'clock' : 'zap');
       btn.setAttribute('aria-label', stand.name + ' · ' + (blocked || action));
+      if (id === 'tohth' && color === side && window.TohthBook.available()) {
+        btn.disabled = false;
+        btn.replaceChildren(node('i', '', ''), document.createTextNode('Достать книгу'));
+        btn.firstChild.innerHTML = icon('book');
+        btn.title = 'Посмотреть предсказания · осталось ходов ' + s.position.prophecy[side];
+        btn.setAttribute('aria-label', 'Достать книгу Тота');
+      }
       const value = s.mana[side];
       meter.setAttribute('aria-valuenow', String(value));
       meter.setAttribute('aria-valuemax', String(capacity));
@@ -1981,6 +1996,8 @@
       if (id !== 'resume') playClip(id === 'world' ? 'world-call' : 'diavolo');
       return;
     }
+    if (id === 'tohth' && expected?.color === game.turn() && window.TohthBook.available())
+      window.TohthBook.open();
     playClip(
       id === 'shot' ? 'enigma-shot' : id === 'detonate' ? 'dust-trigger' :
         id === 'megumi' && expected?.exit ? 'megumi-travel' : id,
@@ -2010,7 +2027,7 @@
   function effectSquare(id, color, target, choice) {
     if (id === 'dust') return 'e4';
     if (id === 'kiss') return choice;
-    if (id === 'wonder')
+    if (id === 'wonder' || id === 'tohth')
       return Object.entries(game.state.position.units).find(
         ([, piece]) => piece.type === 'k' && piece.color === color,
       )?.[0];
@@ -2039,7 +2056,7 @@
     playStand(
       id,
       effectSquare(id, color, target, choice),
-      ['gojo', 'todo', 'megumi'].includes(id) ? event : undefined,
+      ['gojo', 'todo', 'megumi', 'tohth'].includes(id) ? event : undefined,
     );
   }
   for (const color of ['w', 'b']) {
@@ -2073,6 +2090,10 @@
     $('power-' + color).addEventListener('click', () => {
       if (game.state.stands[color] === 'house') {
         playStand('house', 'i4', { preview: true });
+        return;
+      }
+      if (game.state.stands[color] === 'tohth' && game.turn() === color && window.TohthBook.available()) {
+        window.TohthBook.open();
         return;
       }
       if (game.abilityBlock(color) || !mayPlay()) return;
@@ -2371,7 +2392,7 @@
                     : event.color,
               }
             : null;
-          if (['gojo', 'todo', 'megumi'].includes(effect)) expected = event;
+          if (['gojo', 'todo', 'megumi', 'tohth'].includes(effect)) expected = event;
           frozen = effect === 'world' ? 2 : 0;
         } else if (event.kind === 'merge') {
           effect = 'kiss';
