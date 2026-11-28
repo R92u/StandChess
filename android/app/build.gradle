@@ -15,8 +15,8 @@ android {
         applicationId 'io.github.r92u.standchess'
         minSdk 26
         targetSdk 35
-        versionCode 17
-        versionName '1.9.2'
+        versionCode 18
+        versionName '1.9.2a'
     }
     sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/game'))
     if (System.getenv('STANDCHESS_KEYSTORE')) {

@@ -139,10 +139,11 @@ public final class UpdateJob extends JobService {
         } finally { con.disconnect(); }
     }
     private void accept(JSONObject data) throws JSONException {
-        String revision = data.getString("revision"), version = data.getString("apkVersion");
+        String revision = data.getString("revision");
+        String version = data.optString("apkLabel", data.getString("apkVersion"));
         long published = data.getLong("published");
         int code = data.getInt("apkCode");
-        if (!revision.matches("[0-9a-f]{40}") || !version.matches("[0-9]+(?:\\.[0-9]+){2}") || published <= 0 || code < 1)
+        if (!revision.matches("[0-9a-f]{40}") || !version.matches("[0-9]+(?:\\.[0-9]+){2}[a-z]*") || published <= 0 || code < 1)
             throw new JSONException("Invalid release");
         SharedPreferences p = prefs(this);
         if (!enabled(this) || !allowed(this) || published < p.getLong("published",0)) return;
@@ -154,7 +155,7 @@ public final class UpdateJob extends JobService {
                 Uri.parse("https://github.com/R92u/StandChess/releases/tag/android-v" + version));
             next.putInt("apkNotified",code);
         } else if (!previous.isEmpty() && !revision.equals(previous)) {
-            notify(this,"Игра обновлена",patchNotes(data.optJSONArray("patches"), version, "Новая веб-версия StandChess доступна в приложении."), null);
+            notify(this,"Игра обновлена · " + version,patchNotes(data.optJSONArray("patches"), version, "Новая веб-версия StandChess доступна в приложении."), null);
         }
         next.apply();
     }
